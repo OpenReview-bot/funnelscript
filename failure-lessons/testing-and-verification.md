@@ -201,10 +201,10 @@ Whenever using Bun test utilities inside TypeScript Vite or Next.js applications
 Multi-runtime monorepos (e.g. Bun for runtime + `tsc` for type verification) require affirmative bridging of type declarations.
 
 ### Related code
-[`apps/web/tsconfig.json`](../apps/web/tsconfig.json)
+`apps/web/tsconfig.json` (migrated to `funnelscript-studio/tsconfig.json`)
 
 ### Related tests
-[`apps/web/src/lib/transpiler.test.ts`](../apps/web/src/lib/transpiler.test.ts)
+`apps/web/src/lib/transpiler.test.ts` (migrated to `funnelscript-studio/src/lib/transpiler.test.ts`)
 
 ### Related lessons
 - `Python Import Path Resolution in src/-Layout Pyproject Packages`
