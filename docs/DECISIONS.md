@@ -45,6 +45,8 @@
 | **DEC-035** | [Curated, Named Agent Skills with an Explicit Vendor Boundary](#dec-035-curated-named-agent-skills-with-an-explicit-vendor-boundary) | 2026-10-31 | **Accepted** | Contributor-facing skill bundle integrity |
 | **DEC-036** | [Explicit CLI Failure Taxonomy and Bounded JSON Event Inputs](#dec-036-explicit-cli-failure-taxonomy-and-bounded-json-event-inputs) | 2026-11-01 | **Accepted** | CLI error classification and bounded JSON input |
 | **DEC-037** | [EOF-Safe Parsing and Exact-Typed Narrow World Arithmetic](#dec-037-eof-safe-parsing-and-exact-typed-narrow-world-arithmetic) | 2026-11-01 | **Accepted** | One binary operator, finite float outputs, controlled zero division |
+| **DEC-038** | [Domain-Neutral Online Math/EWMA Operators, Gaussian Sampling, and Stdlib Forecasting Tournament](#dec-038-domain-neutral-online-mathewma-operators-gaussian-sampling-and-stdlib-forecasting-tournament-2026-12-02) | 2026-12-02 | **Accepted** | Domain-neutral scalar math/EWMA, seeded normal draws, and stdlib S&OP forecasting |
+| **DEC-039** | [Bayesian Signal Fusion, Log-Odds Operators, and Calibrated Decision-Twin Stdlib](#dec-039-bayesian-signal-fusion-log-odds-operators-and-calibrated-decision-twin-stdlib-2026-12-03) | 2026-12-03 | **Accepted** | Numerically stable `sigmoid`/`logit`, `blend`/`fuse` operators, and OCEAN/CSI/AAARRR stdlib |
 
 ---
 
@@ -521,3 +523,30 @@ An opt-in audit format (`funnelscript-financial-audit-v1`) and narrow single-wri
 * **Decision:** Formally migrate the single canonical FunnelScript source file extension from `.fnl` to `.fnls` across the entire codebase, compiler, runtime, standard library, package manager contracts (`fpm`), examples, and test fixtures. No silent dual-extension fallback is retained in parser or module resolution. The CLI incorporates an explicit migration guard failing cleanly with helpful rename diagnostics when legacy `.fnl` paths are supplied.
 * **Scope & Rationale:** Clean, atomic pre-v1.0 break avoiding dual-extension technical debt. Preserves complete Git history via atomic `git mv`.
 * **Verification:** Zero remaining `.fnl` source files, CLI migration guard unit tests, and 100% green test passes across core and package suites.
+
+---
+
+### DEC-038: Domain-Neutral Online Math/EWMA Operators, Gaussian Sampling, and Stdlib Forecasting Tournament (2026-12-02)
+
+* **Status:** Accepted.
+* **Research anchor:** Gardner (2006) exponential smoothing (`ewma`), Hyndman & Athanasopoulos temporal holdout forecasting, and Harris-Wilson EOQ / Normal-approximation Safety Stock ($SS = Z \cdot \sigma_D \cdot \sqrt{L}$).
+* **Context:** Extending FunnelScript to express closed-loop demand forecasting and inventory replenishment without violating DEC-008/DEC-009 domain-neutrality or adding heavy ML runtime dependencies to the core kernel.
+* **Decision:**
+  1. Extend `WorldAST`, `DimensionChecker`, and `WorldExecutor` with domain-neutral scalar operators: `sqrt(x)`, `abs(x)`, `min(a, b)`, `max(a, b)`, `clamp(x, lo, hi)`, and `ewma(prev, obs, alpha)` ($\alpha \in [0, 1]$).
+  2. Extend `SampleExpression` (`parser.py`, `world_ast.py`, `dimensions.py`, `world_executor.py`) with deterministic seeded `sample normal(mean, std)` ($\text{std} \ge 0$).
+  3. Add pure NumPy/SciPy `stdlib/marketing/forecasting.py` (`HoltWintersForecaster`, `RidgeLagForecaster`, `ForecastTournament`, `compute_inventory_policy`) and reference `.fnls` models (`inventory_replenishment.fnls`, `examples/demand_inventory_world.fnls`).
+* **Consequences:** `.fnls` Worlds maintain $O(1)$ per-entity state while supporting online demand tracking, stochastic consumption, and dynamic reorder-point triggers; batch model selection remains isolated in `stdlib/marketing`.
+
+---
+
+### DEC-039: Bayesian Signal Fusion, Log-Odds Operators, and Calibrated Decision-Twin Stdlib (2026-12-03)
+
+* **Status:** Accepted.
+* **Research anchor:** McFadden (1974) random utility / logistic choice, Sproles & Kendall (1986) Consumer Styles Inventory (CSI), Brier (1950) & Guo et al. (2017) Expected Calibration Error (ECE), and confidence-weighted Bayesian opinion pooling (`Decision-Twin`).
+* **Context:** Upgrading FunnelScript to express epistemic belief updating, multi-source signal fusion, and trust-adjusted discrete choice in `.fnls` Worlds without embedding LLM calls or marketing-specific schemas into the core compiler (DEC-003, DEC-008, DEC-009).
+* **Decision:**
+  1. Harden `exp(x)`, `log(x)`, and `sigmoid(x)` in `WorldAST` and `WorldExecutor` with static literal domain checks (`log(x > 0)`), overflow protection, and numerically stable two-branch `sigmoid(x)`.
+  2. Add domain-neutral operators `logit(p)` ($p \in (0, 1)$), `blend(a, b, w)` ($w \in [0, 1]$), and `fuse(v1, w1, v2, w2)` ($|w_1| + |w_2| > 0$) to `WorldAST`, `DimensionChecker`, and `WorldExecutor`, and allow general `StateExpression` arguments in `SampleExpression`.
+  3. Add pure NumPy/stdlib `stdlib/marketing/decision_twin.py` (`fuse_signals`, `OceanProfile`, `CsiProfile`, `InhibitingPressures`, `MotivationProfile`, `predict_aaarrr_propensities`, `evaluate_twin_predictions`) and reference `.fnls` models (`decision_twin.fnls`, `examples/decision_twin_world.fnls`).
+* **Consequences:** `.fnls` agents can perform exact log-odds updates and confidence-weighted belief fusion in $O(1)$ per event while psychographic calibration and holdout falsification remain cleanly isolated in `stdlib/marketing`.
+

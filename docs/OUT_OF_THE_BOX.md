@@ -489,3 +489,12 @@ Separately approved options include an operator-managed key hierarchy, independe
 ## Architecture recovery research frontier (2026-11-02; not implemented)
 
 A future browser-to-World bridge could consume versioned deterministic trace fixtures, compare explicit event order/RNG/state/metric contracts and reject unsupported graph constructs before execution. An independent resource-control study could compare heap queue admission, stream/chunk boundaries and aggregate-only retention at 1k/10k/100k workloads. These are research candidates, not accepted semantic equivalence, production scalability claims, or authorization for a new engine. See `ARCHITECTURE_RECOVERY_AUDIT.md`.
+
+## Endogenous Supply-Chain Bullwhip & Ad-Spend-to-Stockout Coupling (OOTB-013; not implemented)
+
+Coupling multi-tier `InventoryReplenishment` entities directly to paid-media `Campaign` entities would allow FunnelScript Worlds to automatically throttle ad spend when `weeks_of_supply < lead_time_weeks`, preventing paid-acquisition cash burn into out-of-stock SKUs. Deferred pending multi-entity cross-owner read/effect contracts.
+
+## Multi-Agent Focus Group Contagion & Trust-Signal Games (OOTB-014; not implemented)
+
+Extending `DecisionTwin` agents with inter-agent message passing (inspired by `Decision-Twin` A2A focus groups) would let `.fnls` Worlds simulate peer-review cascades and adversarial trust-badge manipulation in synthetic marketplaces. Deferred pending cross-agent event emission contracts.
+

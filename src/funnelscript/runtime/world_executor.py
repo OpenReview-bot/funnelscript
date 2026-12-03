@@ -150,16 +150,66 @@ class WorldExecutor:
             s = float(args[0])
             return s
         if fn == "exp":
-            return math.exp(float(args[0]))
+            x = float(args[0])
+            if not math.isfinite(x):
+                raise WorldExecutionError(f"exp() requires finite argument, got {x}")
+            try:
+                return math.exp(x)
+            except OverflowError as exc:
+                raise WorldExecutionError(f"exp() overflow for argument {x}") from exc
         if fn == "log":
-            return math.log(float(args[0]))
+            x = float(args[0])
+            if not math.isfinite(x) or x <= 0.0:
+                raise WorldExecutionError(f"log() requires finite positive argument, got {x}")
+            return math.log(x)
         if fn == "sigmoid":
             x = float(args[0])
-            return 1.0 / (1.0 + math.exp(-x))
+            if not math.isfinite(x):
+                raise WorldExecutionError(f"sigmoid() requires finite argument, got {x}")
+            if x >= 0.0:
+                return 1.0 / (1.0 + math.exp(-x))
+            ex = math.exp(x)
+            return ex / (1.0 + ex)
+        if fn == "logit":
+            p = float(args[0])
+            if not math.isfinite(p) or not (0.0 < p < 1.0):
+                raise WorldExecutionError(f"logit() requires finite argument in (0, 1), got {p}")
+            return math.log(p / (1.0 - p))
         if fn == "fx_convert":
             amt = float(args[0])
             rate = float(args[1])
             return amt * rate
+        if fn == "sqrt":
+            x = float(args[0])
+            if not math.isfinite(x) or x < 0.0:
+                raise WorldExecutionError(f"sqrt() requires finite non-negative argument, got {x}")
+            return math.sqrt(x)
+        if fn == "abs":
+            return abs(args[0])
+        if fn == "min":
+            return min(args[0], args[1])
+        if fn == "max":
+            return max(args[0], args[1])
+        if fn == "clamp":
+            x, lo, hi = args[0], args[1], args[2]
+            if lo > hi:
+                raise WorldExecutionError(f"clamp() bounds must satisfy lo <= hi, got [{lo}, {hi}]")
+            return max(lo, min(x, hi))
+        if fn in ("ewma", "blend"):
+            prev, obs, alpha = float(args[0]), float(args[1]), float(args[2])
+            if not (math.isfinite(prev) and math.isfinite(obs) and math.isfinite(alpha)):
+                raise WorldExecutionError(f"{fn}() arguments must be finite")
+            if not (0.0 <= alpha <= 1.0):
+                raise WorldExecutionError(f"{fn}() weight must be in [0, 1], got {alpha}")
+            return alpha * obs + (1.0 - alpha) * prev
+        if fn == "fuse":
+            v1, w1, v2, w2 = float(args[0]), float(args[1]), float(args[2]), float(args[3])
+            if not (math.isfinite(v1) and math.isfinite(w1) and math.isfinite(v2) and math.isfinite(w2)):
+                raise WorldExecutionError("fuse() arguments must be finite")
+            denom = abs(w1) + abs(w2)
+            if denom <= 0.0:
+                raise WorldExecutionError("fuse() requires positive total weight |w1| + |w2| > 0")
+            return (w1 * v1 + w2 * v2) / denom
         raise WorldExecutionError(f"Unknown function '{fn}' in execution")
 
     @staticmethod
@@ -179,6 +229,14 @@ class WorldExecutor:
             if not 0.0 <= probability <= 1.0:
                 raise WorldExecutionError("Bernoulli probability must be in [0, 1]")
             return rng.random() < probability
+        if expr.distribution == "normal":
+            mean, std = values
+            if std < 0.0:
+                raise WorldExecutionError("Normal standard deviation must be non-negative")
+            draw = rng.gauss(mean, std)
+            if not math.isfinite(draw):
+                raise WorldExecutionError("Normal draw must be finite")
+            return draw
         low, high = values
         if low > high:
             raise WorldExecutionError("Uniform bounds must satisfy low <= high")

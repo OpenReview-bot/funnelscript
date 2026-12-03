@@ -1,0 +1,37 @@
+world DemandInventoryDemo {
+  entity SKU {
+    state on_hand: float = 180.0;
+    state ewma_demand: float = 50.0;
+    state demand_std: float = 8.0;
+    state lead_time_weeks: float = 2.0;
+    state service_z: float = 1.645;
+    state safety_stock: float = 18.61;
+    state reorder_point: float = 118.61;
+    state eoq: float = 160.0;
+    state order_in_transit: bool = false;
+    state sampled_demand: float = 0.0;
+
+    event WeekTick(observed_units: float);
+    event EvaluateReorder();
+    event ShipmentArrived(qty: float);
+
+    rule ProcessWeek on event WeekTick {
+      transition sampled_demand = max(0.0, sample normal(ewma_demand, demand_std));
+      transition ewma_demand = ewma(ewma_demand, payload.observed_units, 0.3);
+      transition on_hand = max(0.0, on_hand - payload.observed_units);
+      transition safety_stock = service_z * demand_std * sqrt(lead_time_weeks);
+      transition reorder_point = ewma_demand * lead_time_weeks + safety_stock;
+      emit EvaluateReorder after 0;
+    }
+
+    rule ReorderIfLow on event EvaluateReorder when (on_hand <= 120.0) {
+      transition order_in_transit = true;
+      emit ShipmentArrived(qty = eoq) after 2;
+    }
+
+    rule ReceiveOrder on event ShipmentArrived when (order_in_transit == true) {
+      transition on_hand = clamp(on_hand + payload.qty, 0.0, 1000.0);
+      transition order_in_transit = false;
+    }
+  }
+}

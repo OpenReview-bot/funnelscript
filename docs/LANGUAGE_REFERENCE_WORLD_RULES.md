@@ -175,6 +175,14 @@ uv run pytest -v
 
 The tests exercise type rejection, state snapshot semantics, calendar order and replay, CLI boundaries, and compatibility with existing strategy tests. Passing tests establish interpreter correctness for this subset, not predictive validity.
 
+## Domain-neutral math, online EWMA, and Gaussian sampling (DEC-038)
+
+World expressions also support `sqrt(x)`, `abs(x)`, `min(a, b)`, `max(a, b)`, `clamp(x, lo, hi)`, and `ewma(prev, obs, alpha)` ($\alpha \in [0, 1]$), plus `sample normal(mean, std)` ($\text{std} \ge 0$) in transition assignments. See `examples/demand_inventory_world.fnls` for a closed-loop demand-smoothing and reorder-point example.
+
+## Bayesian signal fusion, log-odds, and belief blending (DEC-039)
+
+World expressions support `exp(x)`, `log(x)` ($x > 0$), numerically stable `sigmoid(x)`, `logit(p)` ($p \in (0, 1)$), `blend(a, b, w)` ($w \in [0, 1]$), and `fuse(v1, w1, v2, w2)` ($|w_1| + |w_2| > 0$). `sample bernoulli(...)`, `sample uniform(...)`, and `sample normal(...)` accept any `float`-typed `StateExpression`. See `examples/decision_twin_world.fnls` for a deterministic trust-fusion and discrete-choice agent example.
+
 
 ## Reproducible event playbooks (Phase 007G)
 

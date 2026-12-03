@@ -1,0 +1,43 @@
+world DecisionTwinStdlib {
+  agent DecisionTwin {
+    state trust_belief: float = 0.50;
+    state price_sensitivity: float = 0.40;
+    state risk_aversion: float = 0.35;
+    state perceived_utility: float = 0.0;
+    state buy_probability: float = 0.50;
+    state converted: bool = false;
+
+    event TrustSignalObserved(social_proof: float, social_weight: float, policy_trust: float, policy_weight: float);
+    event OfferEvaluated(price_ratio: float, functional_fit: float);
+
+    rule FuseTrust on event TrustSignalObserved {
+      transition trust_belief = blend(
+        trust_belief,
+        fuse(payload.social_proof, payload.social_weight, payload.policy_trust, payload.policy_weight),
+        0.50
+      );
+    }
+
+    rule EvaluateOffer on event OfferEvaluated {
+      transition perceived_utility =
+        1.8 * payload.functional_fit
+        + 2.0 * (trust_belief - 0.5)
+        - 1.5 * price_sensitivity * (payload.price_ratio - 1.0)
+        - 1.2 * risk_aversion * (1.0 - trust_belief);
+      transition buy_probability = sigmoid(
+        1.8 * payload.functional_fit
+        + 2.0 * (trust_belief - 0.5)
+        - 1.5 * price_sensitivity * (payload.price_ratio - 1.0)
+        - 1.2 * risk_aversion * (1.0 - trust_belief)
+      );
+      transition converted = sample bernoulli(
+        sigmoid(
+          1.8 * payload.functional_fit
+          + 2.0 * (trust_belief - 0.5)
+          - 1.5 * price_sensitivity * (payload.price_ratio - 1.0)
+          - 1.2 * risk_aversion * (1.0 - trust_belief)
+        )
+      );
+    }
+  }
+}
