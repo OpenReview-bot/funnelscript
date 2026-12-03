@@ -1,8 +1,21 @@
 [project]
 name = "funnelscript"
-version = "0.2.0a1"
+version = "1.0.0"
 description = "Declarative DSL and Stochastic Agent-Based Simulation Runtime for Marketing Systems Engineering"
 readme = "README.md"
+license = { text = "MIT" }
+authors = [
+    { name = "FunnelScript Contributors" },
+]
+keywords = ["dsl", "marketing", "simulation", "operations-research", "bayesian", "accounting"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+]
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.5.4",
@@ -10,6 +23,14 @@ dependencies = [
     "rich>=15.0.0",
     "scipy>=1.18.1",
 ]
+
+[project.optional-dependencies]
+fpm = ["fpm>=0.1.0"]
+
+[project.urls]
+Homepage = "https://github.com/funnelscript/funnelscript"
+Repository = "https://github.com/funnelscript/funnelscript"
+Issues = "https://github.com/funnelscript/funnelscript/issues"
 
 [dependency-groups]
 dev = [
@@ -31,4 +52,7 @@ funnelscript = "funnelscript.cli:main"
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
-addopts = "-n auto"
+addopts = "-n auto -m 'not benchmark'"
+markers = [
+    "benchmark: performance and throughput benchmarks (run with -n 0)",
+]

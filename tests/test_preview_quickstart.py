@@ -78,9 +78,11 @@ def test_init_world_help_discloses_command(tmp_path):
 
 
 def test_preview_cli_reports_installed_distribution_version(tmp_path):
+    from importlib.metadata import version
+
     result = cli(tmp_path, "--version")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "funnelscript 0.2.0a1"
+    assert result.stdout.strip() == f"funnelscript {version('funnelscript')}"
 
 
 def test_generated_world_can_import_documented_local_counter_module(tmp_path):

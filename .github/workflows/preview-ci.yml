@@ -28,6 +28,8 @@ jobs:
         run: uv sync --locked --dev
       - name: Run Python regression suite
         run: uv run pytest -v
+      - name: Run Gate G6 performance benchmark
+        run: uv run pytest -n 0 -m benchmark -v
       - name: Build source and wheel distributions
         run: uv build
       - name: Smoke test isolated wheel
