@@ -3,6 +3,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
@@ -10,6 +12,7 @@ if str(ROOT_DIR) not in sys.path:
 from scripts.benchmark_meta_ontology import run_benchmark
 
 
+@pytest.mark.benchmark
 def test_meta_ontology_benchmark_gate_g6_smoke() -> None:
     """Smoke test ensuring zero-cost lowering abstraction executes cleanly with low memory footprint."""
     results = run_benchmark(num_events=5000)

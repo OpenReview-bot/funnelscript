@@ -678,6 +678,22 @@ class DimensionalTypeChecker:
             if dist == "uniform" and len(args) >= 2:
                 low_dim = cls.infer_expression_dim(args[0], env, payload_env, errors)
                 return low_dim
+            if dist == "normal" and len(args) >= 2:
+                mean_dim = cls.infer_expression_dim(args[0], env, payload_env, errors)
+                std_arg = args[1]
+                if hasattr(std_arg, "value") and isinstance(std_arg.value, (int, float)) and std_arg.value < 0:
+                    err = DimensionalTypeError(
+                        code="FNL-T205",
+                        message=f"Normal std must be non-negative, got {std_arg.value}",
+                        span=getattr(std_arg, "span", getattr(expr, "span", None)),
+                        expected="std >= 0",
+                        inferred=str(std_arg.value),
+                    )
+                    if errors is not None:
+                        errors.append(err)
+                    else:
+                        raise err
+                return mean_dim
             return Dimension.scalar()
 
         # Call expression
@@ -793,11 +809,12 @@ class DimensionalTypeChecker:
                             raise err
                 return s_dim
 
-            if fn in ("exp", "log", "sigmoid"):
+            if fn in ("exp", "log", "sigmoid", "logit"):
                 if not args:
                     return Dimension.scalar()
                 arg_dim = cls.infer_expression_dim(args[0], env, payload_env, errors)
-                if not arg_dim.is_any() and not arg_dim.is_dimensionless():
+                is_valid = arg_dim.is_any() or arg_dim.is_dimensionless() or (fn == "logit" and arg_dim.is_prob())
+                if not is_valid:
                     err = DimensionalTypeError(
                         code="FNL-T203",
                         message=f"Non-dimensionless argument to transcendental function '{fn}': expected dimensionless scalar, got {arg_dim}",
@@ -818,6 +835,14 @@ class DimensionalTypeChecker:
                 amt_dim = cls.infer_expression_dim(args[0], env, payload_env, errors)
                 rate_dim = cls.infer_expression_dim(args[1], env, payload_env, errors)
                 return amt_dim * rate_dim
+
+            if fn == "sqrt":
+                return Dimension.scalar()
+
+            if fn in ("abs", "min", "max", "clamp", "ewma", "blend", "fuse"):
+                if not args:
+                    return Dimension.scalar()
+                return cls.infer_expression_dim(args[0], env, payload_env, errors)
 
         return Dimension.any()
 

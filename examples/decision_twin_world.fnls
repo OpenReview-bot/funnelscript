@@ -1,0 +1,3 @@
+world DecisionTwinExperiment {
+  import "std:marketing/decision_twin.fnls" as Shopper;
+}

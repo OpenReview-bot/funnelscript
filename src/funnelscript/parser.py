@@ -1115,7 +1115,7 @@ class Parser:
         self.expect(TokenType.IDENTIFIER)
         distribution_token = self.expect(TokenType.IDENTIFIER)
         distribution = str(distribution_token.value)
-        if distribution not in ("bernoulli", "uniform"):
+        if distribution not in ("bernoulli", "uniform", "normal"):
             raise ParserError("Unknown sample distribution", distribution_token)
         self.expect(TokenType.LPAREN)
         arguments: list[dict[str, Any]] = []

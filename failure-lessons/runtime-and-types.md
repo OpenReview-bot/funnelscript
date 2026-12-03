@@ -157,10 +157,10 @@ Always enforce discriminated union type guards with the `in` operator when worki
 Modern JSX transforms do not require default `React` imports; omit them to prevent `noUnusedLocals` build failures.
 
 ### Related code
-[`apps/web/src/lib/transpiler.ts`](../apps/web/src/lib/transpiler.ts)
+`apps/web/src/lib/transpiler.ts` (migrated to `funnelscript-studio/src/lib/transpiler.ts`)
 
 ### Related tests
-[`apps/web/src/lib/transpiler.test.ts`](../apps/web/src/lib/transpiler.test.ts)
+`apps/web/src/lib/transpiler.test.ts` (migrated to `funnelscript-studio/src/lib/transpiler.test.ts`)
 
 ### Related lessons
 - `Bun Test Type Definition Absence Under TypeScript tsc -b`
@@ -209,7 +209,7 @@ In agentic and automated environments, never invoke wizard-style scaffolding CLI
 Declarative configuration (explicit files) is always more reliable in automation than procedural scaffolding CLIs.
 
 ### Related code
-[`apps/web/package.json`](../apps/web/package.json)
+`apps/web/package.json` (migrated to `funnelscript-studio/package.json`)
 
 ### Related tests
 N/A (Scaffolding process)

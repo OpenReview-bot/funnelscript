@@ -50,8 +50,8 @@ class BinaryExpression(LocatedNode):
 
 class SampleExpression(LocatedNode):
     kind: Literal["sample"] = "sample"
-    distribution: Literal["bernoulli", "uniform"]
-    arguments: list[LiteralExpression | ReferenceExpression | PayloadFieldExpression]
+    distribution: Literal["bernoulli", "uniform", "normal"]
+    arguments: list[StateExpression]
 
 
 class CallExpression(LocatedNode):
@@ -702,19 +702,54 @@ class WorldTypeChecker:
                     )
             return s_type
 
-        if fn in ("exp", "log", "sigmoid"):
+        if fn in ("exp", "log", "sigmoid", "logit"):
             if len(args) != 1:
                 raise WorldTypeError(f"{fn}() expects 1 argument, got {len(args)}")
             arg_type = cls._expression_type(args[0], types, payload_types)
+            if arg_type in ("bool", "string"):
+                raise WorldTypeError(f"{fn}() requires a numeric argument")
             arg_dim = DimensionParser.parse(arg_type)
-            if not arg_dim.is_any() and not arg_dim.is_dimensionless():
-                raise WorldTypeError(
-                    f"Non-dimensionless argument to transcendental function '{fn}': expected dimensionless scalar, got {arg_dim}",
-                    code="FNL-T203",
-                    expected="Dimensionless",
-                    inferred=str(arg_dim),
-                    remediation=f"Normalize or scale the argument to '{fn}' so it is strictly dimensionless.",
-                )
+            if fn == "logit":
+                if not arg_dim.is_any() and not arg_dim.is_dimensionless() and not arg_dim.is_prob():
+                    raise WorldTypeError(
+                        f"logit() argument must be dimensionless or Prob in (0, 1), got {arg_dim}",
+                        code="FNL-T203",
+                        expected="Prob",
+                        inferred=str(arg_dim),
+                        remediation="Pass a probability or dimensionless scalar in (0, 1) to logit().",
+                    )
+                if isinstance(args[0], LiteralExpression) and isinstance(args[0].value, (int, float)):
+                    p_val = float(args[0].value)
+                    if not (0.0 < p_val < 1.0):
+                        raise WorldTypeError(
+                            f"logit() domain violation: expected 0 < p < 1, got {p_val}",
+                            code="FNL-T205",
+                            expected="0 < p < 1",
+                            inferred=str(p_val),
+                            remediation="Ensure logit() argument lies strictly within (0.0, 1.0).",
+                        )
+            else:
+                if not arg_dim.is_any() and not arg_dim.is_dimensionless():
+                    raise WorldTypeError(
+                        f"Non-dimensionless argument to transcendental function '{fn}': expected dimensionless scalar, got {arg_dim}",
+                        code="FNL-T203",
+                        expected="Dimensionless",
+                        inferred=str(arg_dim),
+                        remediation=f"Normalize or scale the argument to '{fn}' so it is strictly dimensionless.",
+                    )
+                if (
+                    fn == "log"
+                    and isinstance(args[0], LiteralExpression)
+                    and isinstance(args[0].value, (int, float))
+                    and float(args[0].value) <= 0.0
+                ):
+                    raise WorldTypeError(
+                        f"log() domain violation: expected > 0, got {args[0].value}",
+                        code="FNL-T205",
+                        expected="x > 0",
+                        inferred=str(args[0].value),
+                        remediation="Ensure log() argument is strictly positive.",
+                    )
             return "float"
 
         if fn == "fx_convert":
@@ -725,6 +760,127 @@ class WorldTypeChecker:
             amt_dim = DimensionParser.parse(amt_type)
             rate_dim = DimensionParser.parse(rate_type)
             return str(amt_dim * rate_dim)
+
+        if fn == "sqrt":
+            if len(args) != 1:
+                raise WorldTypeError(f"sqrt() expects 1 argument, got {len(args)}")
+            arg_type = cls._expression_type(args[0], types, payload_types)
+            if arg_type in ("bool", "string"):
+                raise WorldTypeError("sqrt() requires a numeric argument")
+            if isinstance(args[0], LiteralExpression) and isinstance(args[0].value, (int, float)) and args[0].value < 0:
+                raise WorldTypeError(
+                    f"sqrt() domain violation: expected >= 0, got {args[0].value}",
+                    code="FNL-T205",
+                    expected="x >= 0",
+                    inferred=str(args[0].value),
+                    remediation="Ensure sqrt() argument is non-negative.",
+                )
+            return "float"
+
+        if fn == "abs":
+            if len(args) != 1:
+                raise WorldTypeError(f"abs() expects 1 argument, got {len(args)}")
+            arg_type = cls._expression_type(args[0], types, payload_types)
+            if arg_type in ("bool", "string"):
+                raise WorldTypeError("abs() requires a numeric argument")
+            return arg_type
+
+        if fn in ("min", "max"):
+            if len(args) != 2:
+                raise WorldTypeError(f"{fn}() expects 2 arguments, got {len(args)}")
+            t0 = cls._expression_type(args[0], types, payload_types)
+            t1 = cls._expression_type(args[1], types, payload_types)
+            if t0 in ("bool", "string") or t1 in ("bool", "string"):
+                raise WorldTypeError(f"{fn}() requires numeric arguments")
+            if t0 in ("int", "float") and t1 in ("int", "float"):
+                if t0 != t1:
+                    raise WorldTypeError(f"Type mismatch in {fn}(): {t0} versus {t1}")
+                return t0
+            d0, d1 = DimensionParser.parse(t0), DimensionParser.parse(t1)
+            if not d0.is_compatible_with(d1):
+                raise WorldTypeError(
+                    f"Dimensional mismatch in {fn}(): {d0} versus {d1}",
+                    code="FNL-T201",
+                    expected=str(d0),
+                    inferred=str(d1),
+                )
+            return t0
+
+        if fn == "clamp":
+            if len(args) != 3:
+                raise WorldTypeError(f"clamp() expects 3 arguments (x, lo, hi), got {len(args)}")
+            tx = cls._expression_type(args[0], types, payload_types)
+            tlo = cls._expression_type(args[1], types, payload_types)
+            thi = cls._expression_type(args[2], types, payload_types)
+            if any(t in ("bool", "string") for t in (tx, tlo, thi)):
+                raise WorldTypeError("clamp() requires numeric arguments")
+            if all(t in ("int", "float") for t in (tx, tlo, thi)) and not (tx == tlo == thi):
+                raise WorldTypeError(f"Type mismatch in clamp(): {tx}, {tlo}, {thi}")
+            if (
+                isinstance(args[1], LiteralExpression)
+                and isinstance(args[2], LiteralExpression)
+                and isinstance(args[1].value, (int, float))
+                and isinstance(args[2].value, (int, float))
+                and args[1].value > args[2].value
+            ):
+                raise WorldTypeError(
+                    f"clamp() bounds must satisfy lo <= hi, got [{args[1].value}, {args[2].value}]",
+                    code="FNL-T205",
+                    expected="lo <= hi",
+                    inferred=f"[{args[1].value}, {args[2].value}]",
+                )
+            return tx
+
+        if fn in ("ewma", "blend"):
+            if len(args) != 3:
+                raise WorldTypeError(f"{fn}() expects 3 arguments, got {len(args)}")
+            tp = cls._expression_type(args[0], types, payload_types)
+            tx = cls._expression_type(args[1], types, payload_types)
+            ta = cls._expression_type(args[2], types, payload_types)
+            if any(t in ("bool", "string") for t in (tp, tx, ta)):
+                raise WorldTypeError(f"{fn}() requires numeric arguments")
+            if tp in ("int", "float") and tx in ("int", "float") and tp != tx:
+                raise WorldTypeError(f"Type mismatch in {fn}(): {tp} versus {tx}")
+            alpha_dim = DimensionParser.parse(ta)
+            if not alpha_dim.is_any() and not alpha_dim.is_dimensionless() and not alpha_dim.is_prob():
+                raise WorldTypeError(
+                    f"{fn}() weight must be dimensionless or Prob in [0, 1], got {alpha_dim}",
+                    code="FNL-T201",
+                    expected="Prob",
+                    inferred=str(alpha_dim),
+                )
+            if isinstance(args[2], LiteralExpression) and isinstance(args[2].value, (int, float)):
+                a_val = float(args[2].value)
+                if not (0.0 <= a_val <= 1.0):
+                    raise WorldTypeError(
+                        f"{fn}() weight must be in [0.0, 1.0], got {a_val}",
+                        code="FNL-T204",
+                        expected="weight in [0.0, 1.0]",
+                        inferred=str(a_val),
+                    )
+            return "float" if tp in ("int", "float") else tp
+
+        if fn == "fuse":
+            if len(args) != 4:
+                raise WorldTypeError(f"fuse() expects 4 arguments (v1, w1, v2, w2), got {len(args)}")
+            tv1 = cls._expression_type(args[0], types, payload_types)
+            tw1 = cls._expression_type(args[1], types, payload_types)
+            tv2 = cls._expression_type(args[2], types, payload_types)
+            tw2 = cls._expression_type(args[3], types, payload_types)
+            if any(t in ("bool", "string") for t in (tv1, tw1, tv2, tw2)):
+                raise WorldTypeError("fuse() requires numeric arguments")
+            if tv1 in ("int", "float") and tv2 in ("int", "float") and tv1 != tv2:
+                raise WorldTypeError(f"Type mismatch in fuse(): {tv1} versus {tv2}")
+            for w_type in (tw1, tw2):
+                w_dim = DimensionParser.parse(w_type)
+                if not w_dim.is_any() and not w_dim.is_dimensionless() and not w_dim.is_prob():
+                    raise WorldTypeError(
+                        f"fuse() weights must be dimensionless or Prob, got {w_dim}",
+                        code="FNL-T201",
+                        expected="Dimensionless",
+                        inferred=str(w_dim),
+                    )
+            return "float" if tv1 in ("int", "float") else tv1
 
         raise WorldTypeError(f"Unknown built-in function '{fn}' in expression")
 
@@ -757,6 +913,11 @@ class WorldTypeChecker:
             if literals[0] is not None and not 0.0 <= literals[0] <= 1.0:
                 raise WorldTypeError("Bernoulli probability must be in [0, 1]")
             return "bool"
+        if expr.distribution == "normal":
+            _, std = literals
+            if std is not None and std < 0.0:
+                raise WorldTypeError("Normal standard deviation must be non-negative")
+            return "float"
         lower, upper = literals
         if lower is not None and upper is not None:
             if lower > upper:

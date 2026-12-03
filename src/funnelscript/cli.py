@@ -1002,6 +1002,51 @@ def serve_command(host: str = "127.0.0.1", port: int = 8000) -> int:
     return 0
 
 
+def _find_studio_dist(explicit_dir: str | None = None) -> Path | None:
+    candidates: list[Path] = []
+    if explicit_dir:
+        candidates.append(Path(explicit_dir))
+    candidates.extend([
+        Path.cwd() / "funnelscript-studio" / "dist",
+        Path.cwd().parent / "funnelscript-studio" / "dist",
+        Path(__file__).resolve().parents[3] / "funnelscript-studio" / "dist",
+    ])
+    for cand in candidates:
+        if cand.is_dir() and (cand / "index.html").is_file():
+            return cand
+    return None
+
+
+def studio_command(
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    studio_dir: str | None = None,
+    open_browser: bool = True,
+) -> int:
+    """Start the local FunnelScript Runtime API + Visual Studio UI."""
+    import webbrowser
+    from funnelscript.runtime.studio_server import start_studio_server
+
+    dist_dir = _find_studio_dist(studio_dir)
+    if dist_dir is None:
+        console.print(
+            Panel(
+                "[bold yellow]Studio bundle not found.[/bold yellow]\n"
+                "Build funnelscript-studio (`bun run build`) or pass `--studio-dir <path/to/dist>`.\n"
+                "Starting API server only; you can still connect Vite dev server.",
+                border_style="yellow",
+            )
+        )
+    else:
+        console.print(f"[bold green]✔ Serving FunnelScript Studio from[/bold green] {dist_dir}")
+
+    if open_browser:
+        webbrowser.open(f"http://{host}:{port}")
+    start_studio_server(host=host, port=port, static_dir=dist_dir)
+    return 0
+    return 0
+
+
 def ingest_serve_command(
     host: str = "127.0.0.1",
     port: int = 8080,
@@ -1286,6 +1331,13 @@ def main() -> None:
     srv_p.add_argument("--host", default="127.0.0.1", help="Server host (default: 127.0.0.1)")
     srv_p.add_argument("--port", type=int, default=8000, help="Server port (default: 8000)")
 
+    # studio
+    st_p = subparsers.add_parser("studio", help="Launch FunnelScript Visual Studio + local Python runtime")
+    st_p.add_argument("--host", default="127.0.0.1", help="Server host (default: 127.0.0.1)")
+    st_p.add_argument("--port", type=int, default=8000, help="Server port (default: 8000)")
+    st_p.add_argument("--studio-dir", help="Optional path to built funnelscript-studio/dist directory")
+    st_p.add_argument("--no-browser", action="store_true", help="Do not automatically open browser")
+
     # fmt
     fmt_p = subparsers.add_parser("fmt", help="Format FunnelScript source code idempotently")
     fmt_p.add_argument("file", help="Path to FunnelScript file (.fnls)")
@@ -1381,6 +1433,13 @@ def main() -> None:
         )
     elif args.command == "serve":
         exit_code = serve_command(host=args.host, port=args.port)
+    elif args.command == "studio":
+        exit_code = studio_command(
+            host=args.host,
+            port=args.port,
+            studio_dir=args.studio_dir,
+            open_browser=not args.no_browser,
+        )
     elif args.command == "init":
         exit_code = init_command(args.name, args.output)
     elif args.command == "init-world":
