@@ -1,4 +1,4 @@
-# Failure Lesson: Absolute wall-clock throughput threshold in a unit test (FL-029)
+# Failure Lesson: Absolute wall-clock throughput threshold in a unit test (FL-032)
 
 ## What happened
 `tests/test_benchmark_meta_ontology.py` asserted `lowered_eps >= 10000` events/sec from a single timed run. Under CPU contention (pytest-xdist with more workers than cores, shared CI runners) throughput falls below any host-specific constant, and the test failed intermittently. Four concurrent copies on one CPU failed 24 of 24 times.
