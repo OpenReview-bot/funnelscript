@@ -70,8 +70,24 @@ Prints the daily schedule: spend per channel, revenue earned, cash settled in, e
 
 `--json` emits the full daily path, per-day cash shadow prices (the marginal value of an extra dollar of cash that day, from the LP duals), channel spend-support diagnostics, and registered next actions. `--output` writes the same payload to a file.
 
+## Running the plan through the simulation
+
+```
+$ funnelscript solve examples/multiperiod_cash_plan.json --simulate examples/black_friday_2026.fnls
+```
+
+plans and then simulates the plan in one command. `funnelscript simulate <strategy> --plan plan.json` does the second half alone, against a plan file written earlier with `solve --output`.
+
+The simulation adopts the plan's assumptions — opening cash, cash floor as its operational reserve, settlement lag, horizon — and spends the plan's daily total instead of the flat `total_budget / timeframe_days`. It then prints both cash paths side by side and reports the divergence:
+
+- **Status** `aligned` or `diverged`, with the day it first drifted and the largest gap against the tolerance (1% of the cash floor by default, `--tolerance` to change it).
+- **The cause of any shortfall**, which is not always cash. `cash` means the engine refused to fund the day; `funnel_capacity` means the strategy's funnel could not absorb the planned spend at all. They call for different fixes, so they are reported separately.
+- **No repair.** The schedule the plan carries is the schedule that runs. Nothing is re-planned or smoothed to make the two agree, and the engine has no channel dimension, so the plan's per-channel split is not simulated.
+
+The two models are different on purpose: the planner solves a deterministic linear program over Hill curves, the simulation runs a stochastic agent population. Expect the paths to differ; the question the report answers is whether the plan survives contact with the simulated world, and if not, where it breaks and why.
+
 ## Limits
 
 - The response curve is static: the same Hill parameters every day. Seasonality and weekday effects are not modelled.
 - No on/off decisions and no per-day minimum spend obligations. Those need binaries and a MILP; not built.
-- The plan is not automatically simulated. Running it through `run-world` remains a separate step, and the two do not yet share the plan.
+- The simulation consumes the plan's daily total, not its per-channel split, and the plan's response curves are not the simulation's conversion dynamics. A wide divergence usually means the two models disagree about what a dollar buys, not that the plan is wrong.
