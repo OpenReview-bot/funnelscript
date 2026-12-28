@@ -719,6 +719,112 @@ def schema_command(output_path: str | None = None) -> int:
     return 0
 
 
+def plan_command(data: dict, output_path: str | None = None, as_json: bool = False) -> int:
+    """Plans a cash-constrained spend schedule when the spec carries a cash envelope."""
+    from funnelscript.solver.errors import SolverDomainError
+    from funnelscript.solver.multiperiod import MultiPeriodInput
+    from funnelscript.solver.service import FunnelScriptSolverService
+
+    try:
+        plan_input = MultiPeriodInput.model_validate(data)
+    except ValidationError as exc:
+        print(f"Validation Error: {exc}", file=sys.stderr)
+        return 1
+
+    try:
+        plan = FunnelScriptSolverService().plan(plan_input)
+    except SolverDomainError as exc:
+        print(f"Domain Solver Error ({exc.code}): {exc.message}", file=sys.stderr)
+        print(f"Remediation: {exc.remediation}", file=sys.stderr)
+        return 1
+
+    payload = {
+        "status": plan.status,
+        "artifact_checksum": plan.artifact_checksum,
+        "horizon_days": plan.horizon_days,
+        "total_spend": plan.total_spend,
+        "unspent_budget": plan.unspent_budget,
+        "total_revenue": plan.total_revenue,
+        "expected_net_profit": plan.expected_net_profit,
+        "minimum_cash_balance": plan.minimum_cash_balance,
+        "cash_floor_binding_days": plan.cash_floor_binding_days,
+        "cash_limited": plan.cash_limited,
+        "unspent_reason": plan.unspent_reason,
+        "cash_shadow_prices": plan.cash_shadow_prices,
+        "channel_diagnostics": {k: v.model_dump() for k, v in plan.channel_diagnostics.items()},
+        "daily": [day.model_dump() for day in plan.daily],
+        "next_actions": [a.value for a in plan.next_actions],
+    }
+    json_str = json.dumps(payload, indent=2, sort_keys=True)
+
+    if output_path:
+        try:
+            Path(output_path).write_text(json_str, encoding="utf-8")
+        except OSError as exc:
+            print(f"Export I/O error: {exc}", file=sys.stderr)
+            return 2
+
+    if as_json:
+        print(json_str)
+        return 0
+
+    table = Table(title="[bold green]Cash-Constrained Spend Schedule[/bold green]")
+    table.add_column("Day", justify="right", style="cyan")
+    for channel in plan_input.channels:
+        table.add_column(channel.channel_id, justify="right")
+    table.add_column("Spend", justify="right", style="yellow")
+    table.add_column("Revenue", justify="right", style="green")
+    table.add_column("Cash In", justify="right")
+    table.add_column("Cash Balance", justify="right", style="magenta")
+    table.add_column("Floor", justify="center", style="red")
+
+    for day in plan.daily[:31]:
+        table.add_row(
+            str(day.day),
+            *[f"${day.spend[channel.channel_id]:,.0f}" for channel in plan_input.channels],
+            f"${day.day_spend:,.0f}",
+            f"${day.revenue_earned:,.0f}",
+            f"${day.cash_settled_in:,.0f}",
+            f"${day.cash_balance:,.0f}",
+            "binding" if day.cash_floor_binding else "",
+        )
+
+    console.print(table)
+    if plan.horizon_days > 31:
+        console.print(
+            f"[dim]Showing the first 31 of {plan.horizon_days} days; "
+            "the full path is in the JSON output.[/dim]"
+        )
+    console.print(f"[bold]Horizon:[/bold] {plan.horizon_days} day(s)")
+    if plan.unspent_budget > 0.01:
+        reason = {
+            "diminishing_returns": "diminishing returns at the margin",
+            "cash_floor": f"cash floor bound on {len(plan.cash_floor_binding_days)} day(s)",
+            "budget": "budget fully deployed",
+            "channel_cap": "channel caps reached",
+        }[plan.unspent_reason]
+        unspent_note = f" ([bold]${plan.unspent_budget:,.2f} unspent: {reason}[/bold])"
+    else:
+        unspent_note = ""
+    console.print(
+        f"[bold]Planned Spend:[/bold] ${plan.total_spend:,.2f} of "
+        f"${plan_input.total_budget:,.2f}{unspent_note}"
+    )
+    console.print(f"[bold]Expected Revenue:[/bold] ${plan.total_revenue:,.2f}")
+    console.print(f"[bold]Expected Net Profit:[/bold] ${plan.expected_net_profit:,.2f}")
+    console.print(
+        f"[bold]Lowest Cash Balance:[/bold] ${plan.minimum_cash_balance:,.2f} "
+        f"(floor ${plan_input.cash.cash_floor:,.2f})"
+    )
+    if plan.cash_floor_binding_days:
+        days = ", ".join(str(d) for d in plan.cash_floor_binding_days[:12])
+        console.print(f"[bold]Floor Binding On:[/bold] day {days}")
+    console.print(f"[dim]Artifact Checksum (SHA-256): {plan.artifact_checksum}[/dim]")
+    if output_path:
+        console.print(f"[bold green]✔ Plan saved to:[/bold green] {output_path}")
+    return 0
+
+
 def solve_command(file_path: str, output_path: str | None = None, as_json: bool = False) -> int:
     """Solves deterministic marketing allocation optimization using Operations Research techniques."""
     path = Path(file_path)
@@ -732,6 +838,9 @@ def solve_command(file_path: str, output_path: str | None = None, as_json: bool 
     except json.JSONDecodeError as exc:
         print(f"JSON Syntax Error: {exc}", file=sys.stderr)
         return 1
+
+    if isinstance(data, dict) and "cash" in data and "horizon_days" in data:
+        return plan_command(data, output_path, as_json)
 
     from funnelscript.solver.errors import SolverDomainError
     from funnelscript.solver.service import FunnelScriptSolverService
