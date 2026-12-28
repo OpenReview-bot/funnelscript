@@ -15,7 +15,7 @@ import json
 import numpy as np
 import pytest
 
-from funnelscript.solver.errors import ConvergenceError, PreflightAdmissionError
+from funnelscript.solver.errors import PreflightAdmissionError
 from funnelscript.solver.evaluator import CanonicalResponseEvaluator
 from funnelscript.solver.multiperiod import (
     CashEnvelope,
@@ -378,8 +378,8 @@ def test_cash_block_without_horizon_is_rejected(lineage, channels) -> None:
         MultiPeriodInput.model_validate(payload)
 
 
-def test_infeasible_floor_reports_a_domain_error(lineage, channels) -> None:
-    """A floor the schedule cannot hold raises the typed error, not a bare scipy status."""
+def test_near_floor_with_long_lag_spends_almost_nothing(lineage, channels) -> None:
+    """A settlement lag beyond the horizon leaves only the opening cash spendable."""
     spec = _spec(
         lineage,
         channels,
