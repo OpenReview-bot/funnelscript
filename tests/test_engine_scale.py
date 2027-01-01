@@ -12,9 +12,7 @@ from __future__ import annotations
 
 import time
 import json
-from pathlib import Path
 import pytest
-import numpy as np
 
 from funnelscript.parser import Parser
 from funnelscript.runtime.engine import SimulationEngine
@@ -154,7 +152,7 @@ def test_engine_throughput_benchmark(base_ast):
     timeframe = 14
 
     t0 = time.perf_counter()
-    report = engine.run(num_trials=1, agents_count=agent_count, record_trajectories=False)
+    engine.run(num_trials=1, agents_count=agent_count, record_trajectories=False)
     elapsed = time.perf_counter() - t0
 
     total_agent_days = agent_count * timeframe

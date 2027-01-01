@@ -17,6 +17,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
+from funnelscript.compiler.diagnostics import DimensionalTypeError
+
 _ISO_CURRENCY_PATTERN = re.compile(r"^[A-Z]{3}$")
 
 # Exact rational scale factors relative to seconds
@@ -546,8 +548,6 @@ class DimensionParser:
 
         return Dimension.any()
 
-
-from funnelscript.compiler.diagnostics import DimensionalTypeError
 
 # Backwards compatibility alias for DimensionalUnit
 DimensionalUnit = Dimension

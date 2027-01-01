@@ -123,7 +123,9 @@ def test_emitted_event_retains_causal_depth_and_ingress_sequence():
 
 
 def test_split_inside_a_single_tick_preserves_tick_quota():
-    reducer = lambda state, event, rng: Transition(state + (event.name,))
+    def reducer(state, event, rng):
+        return Transition(state + (event.name,))
+
     engine = EventMachine(reducer)
     source = (Event(5, "one"), Event(5, "two"), Event(5, "three"))
     first = engine.start((), source, seed=0, max_events_per_tick=2)

@@ -13,14 +13,10 @@ from __future__ import annotations
 import pytest
 
 concordia = pytest.importorskip("concordia")
-from concordia.agents.entity_agent import EntityAgent
-from concordia.environment.engines import sequential
 
 from funnelscript.concordia import (
     ConcordiaFunnelSimulation,
     GovernanceCircuitBreaker,
-    CircuitBreakerStatus,
-    FunnelScriptConcordiaGameMaster,
     make_consumer_entity,
 )
 from funnelscript.ledger import FinancialLedger
@@ -147,7 +143,7 @@ def test_concordia_refund_lifecycle():
     assert sim.game_master.ledger.balance_cents("Customer:Grace") == 6_000
 
     # Step 2: Refund
-    result = sim.run(max_steps=2)
+    sim.run(max_steps=2)
     assert sim.game_master.inventory["widget"] == 3  # Restored
     assert sim.game_master.ledger.balance_cents("Revenue:General") == 0  # Reversed
     assert sim.game_master.ledger.balance_cents("Customer:Grace") == 10_000  # Reimbursed

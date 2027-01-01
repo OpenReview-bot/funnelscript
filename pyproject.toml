@@ -34,6 +34,7 @@ dev = [
     "hypothesis==6.170.15",
     "pytest>=9.2.0",
     "pytest-xdist>=3.8.0",
+    "ruff==0.14.0",
 ]
 
 [build-system]
@@ -53,3 +54,41 @@ addopts = "-n auto -m 'not benchmark'"
 markers = [
     "benchmark: performance and throughput benchmarks (run with -n 0)",
 ]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = ["agents", "editors", "assets"]
+
+[tool.ruff.lint]
+# Correctness (pyflakes, syntax, bugbear) plus the repository rules from AGENTS.md:
+# no blind or bare excepts, and bounded function complexity.
+select = ["E4", "E7", "E9", "F", "B", "BLE001", "E722", "C901", "PLR0915"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.pylint]
+max-statements = 60
+
+[tool.ruff.lint.per-file-ignores]
+# Tests and scripts import after pytest.importorskip or a sys.path setup.
+"tests/**" = ["E402"]
+"scripts/**" = ["E402"]
+# Existing functions above the complexity limits; refactoring them is tracked in the follow-up issue.
+"src/funnelscript/cli.py" = ["C901", "PLR0915"]
+"src/funnelscript/compiler/dimensions.py" = ["C901", "PLR0915"]
+"src/funnelscript/compiler/linter.py" = ["C901", "PLR0915"]
+"src/funnelscript/compiler/lowering.py" = ["C901", "PLR0915"]
+"src/funnelscript/compiler/world_ast.py" = ["C901", "PLR0915"]
+"src/funnelscript/connectors/object_mapper.py" = ["C901", "PLR0915"]
+"src/funnelscript/parser.py" = ["C901", "PLR0915"]
+"src/funnelscript/runtime/engine.py" = ["C901", "PLR0915"]
+"src/funnelscript/runtime/world_executor.py" = ["C901", "PLR0915"]
+"src/funnelscript/solver/multiperiod.py" = ["C901", "PLR0915"]
+"src/funnelscript/stdlib/marketing/backtest.py" = ["C901", "PLR0915"]
+"src/funnelscript/stdlib/marketing/commit.py" = ["C901", "PLR0915"]
+"src/funnelscript/stdlib/marketing/ledger.py" = ["C901", "PLR0915"]
+"src/funnelscript/stdlib/marketing/metrics.py" = ["C901", "PLR0915"]
+"src/funnelscript/tokens.py" = ["C901", "PLR0915"]
+"tests/test_v1_end_to_end_pipeline.py" = ["C901", "PLR0915"]

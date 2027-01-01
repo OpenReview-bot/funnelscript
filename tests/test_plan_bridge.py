@@ -43,7 +43,7 @@ def _snapshot(day: int, spend: float, cash: float, target: float) -> DailySnapsh
 def _plan_daily(spends: list[float], cash_path: list[float]) -> list[dict]:
     return [
         {"day": index, "day_spend": spend, "cash_balance": cash}
-        for index, (spend, cash) in enumerate(zip(spends, cash_path))
+        for index, (spend, cash) in enumerate(zip(spends, cash_path, strict=True))
     ]
 
 

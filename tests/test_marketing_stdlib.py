@@ -7,7 +7,6 @@ Validates:
 4. CohortRetention shifted-beta-geometric survival decay.
 """
 
-import math
 import numpy as np
 import pytest
 

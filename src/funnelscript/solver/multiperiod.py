@@ -243,7 +243,7 @@ class MultiPeriodPlanner:
         for t in range(days):
             for i in range(m):
                 slopes, intercepts = self.tangents[i]
-                for slope, intercept in zip(slopes, intercepts):
+                for slope, intercept in zip(slopes, intercepts, strict=True):
                     ub_rows.extend([row, row])
                     ub_cols.extend([spend_idx(t, i), rev_idx(t, i)])
                     ub_vals.extend([-float(slope), 1.0])

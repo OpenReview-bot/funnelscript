@@ -5,7 +5,6 @@ from __future__ import annotations
 from decimal import Decimal as D
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import platform
 import subprocess

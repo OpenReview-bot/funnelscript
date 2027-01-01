@@ -14,11 +14,11 @@ import json
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from funnelscript.solver.errors import PreflightAdmissionError
 from funnelscript.solver.evaluator import CanonicalResponseEvaluator
 from funnelscript.solver.multiperiod import (
-    CashEnvelope,
     MultiPeriodInput,
     MultiPeriodPlanner,
 )
@@ -285,7 +285,6 @@ def test_daily_curve_is_the_period_curve_scaled(lineage, channels) -> None:
     This is the invariant that stops a 30-day curve read as a daily one from
     inflating revenue by the length of the horizon.
     """
-    from funnelscript.solver.types import ChannelModel
 
     period = 10
     plan_input = _spec(lineage, channels, calibration_period_days=period, horizon_days=period)
@@ -374,7 +373,7 @@ def test_cash_block_without_horizon_is_rejected(lineage, channels) -> None:
         },
     }
 
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         MultiPeriodInput.model_validate(payload)
 
 

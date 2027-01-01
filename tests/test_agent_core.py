@@ -1,4 +1,3 @@
-import pytest
 import numpy as np
 from funnelscript.core.agent import Agent, ConsumerState, PsychographicProfile
 

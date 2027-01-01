@@ -97,7 +97,7 @@ def _validate_trace(population: PopulationResult) -> None:
         if len(steps) != len(run.processed):
             raise ValueError("missing processed event trace evidence")
         previous: WorldEventStep | None = None
-        for i, (step, event) in enumerate(zip(steps, run.processed)):
+        for i, (step, event) in enumerate(zip(steps, run.processed, strict=True)):
             if not isinstance(step, WorldEventStep) or step.occurrence_index != i or step.event != event:
                 raise ValueError("inconsistent event trace occurrence")
             if step.owner != event.name.split(".", 1)[0]:

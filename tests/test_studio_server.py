@@ -37,7 +37,7 @@ def test_studio_server_serves_static_and_blocks_traversal(tmp_path: Path):
         req = urllib.request.Request(f"{base}/../pyproject.toml")
         try:
             urllib.request.urlopen(req)
-            assert False, "Expected HTTPError 403 for path traversal"
+            raise AssertionError("Expected HTTPError 403 for path traversal")
         except urllib.error.HTTPError as err:
             assert err.code == 403
     finally:

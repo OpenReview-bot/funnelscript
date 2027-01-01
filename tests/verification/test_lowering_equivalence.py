@@ -121,7 +121,7 @@ def test_behavioral_equivalence_against_handwritten_devs() -> None:
 
     # 6. Assert bit-exact event step count & properties
     assert len(meta_trace) == len(hand_trace) == 4  # 2 Dispatches + 2 Delivers
-    for i, (m_step, h_step) in enumerate(zip(meta_trace, hand_trace)):
+    for i, (m_step, h_step) in enumerate(zip(meta_trace, hand_trace, strict=True)):
         assert m_step.event.name == h_step.event.name, f"Step {i} event name mismatch"
         assert m_step.event.time == h_step.event.time, f"Step {i} time mismatch"
         assert m_step.before == h_step.before, f"Step {i} before state mismatch"
