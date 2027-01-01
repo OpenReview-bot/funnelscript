@@ -88,7 +88,7 @@ DimensionalType       ::= "Currency" "<" CurrencyCode ">"
                         | "Prob"
                         | "Scalar" ;
 
-PrimitiveType         ::= "int" | "float" | "bool" | "string" ;
+PrimitiveType         ::= "int" | "float" | "bool" | "string" ;  (* int: signed 64-bit *)
 StateLiteral          ::= SignedNumber | StringLiteral | BooleanLiteral ;
 SignedNumber          ::= ( "-" )? Number ;
 BooleanLiteral        ::= "true" | "false" ;
