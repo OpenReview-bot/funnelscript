@@ -14,6 +14,7 @@ from typing import Annotated, ClassVar, Literal
 from pydantic import BaseModel, Field
 
 from funnelscript.compiler.error_codes import GENERIC_HINT, classify_world_error
+from funnelscript.int64 import is_out_of_int64
 from funnelscript.tokens import SourceSpan, diagnostic_excerpt
 
 
@@ -304,6 +305,11 @@ class WorldTypeChecker:
                             f"Type mismatch for '{declaration.name}.{state.name}': "
                             f"expected {state.type_name}, got {type(state.value).__name__}"
                         )
+                    if is_out_of_int64(state.value):
+                        raise WorldTypeError(
+                            f"Integer initializer for '{declaration.name}.{state.name}' is outside "
+                            "the signed 64-bit range"
+                        )
                 else:
                     from funnelscript.compiler.dimensions import DimensionParser
                     dim = DimensionParser.parse(state.type_name)
@@ -527,6 +533,8 @@ class WorldTypeChecker:
                 raise WorldTypeError(
                     f"Type mismatch in guard '{guard.field}': expected {type_name}"
                 )
+            if is_out_of_int64(guard.value):
+                raise WorldTypeError(f"Integer in guard '{guard.field}' is outside the signed 64-bit range")
             if guard.operator in ("<", "<=", ">", ">=") and type_name not in ("int", "float"):
                 raise WorldTypeError("Ordered guard comparisons require numeric types")
         else:
@@ -561,6 +569,8 @@ class WorldTypeChecker:
         if isinstance(expr, LiteralExpression):
             if type(expr.value) is float and not math.isfinite(expr.value):
                 raise WorldTypeError("Non-finite float literal")
+            if is_out_of_int64(expr.value):
+                raise WorldTypeError("Integer literal is outside the signed 64-bit range")
             for name, value_type in cls.PRIMITIVES.items():
                 if type(expr.value) is value_type:
                     return name

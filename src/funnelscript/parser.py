@@ -12,7 +12,33 @@ from funnelscript.compiler.world_ast import (
     WorldTypeChecker,
 )
 from funnelscript.models import StrategyAST
+from funnelscript.strategy_schema import (
+    AUDIENCE_FIELDS,
+    BUDGET_FIELDS,
+    SIMULATE_FIELDS,
+    TOUCHPOINT_FIELDS,
+    StrategyFieldError,
+    read_block,
+)
 from funnelscript.tokens import Lexer, SourceSpan, Token, TokenType, diagnostic_excerpt
+
+
+# Defaults the text parser has always applied; kept so existing models simulate unchanged.
+LEGACY_MAX_CPC_LIMIT = 2.0
+LEGACY_CREATIVE_SCORE = 0.80
+SUPPORTED_USER_ACTIONS = ("AbandonCart",)
+IMPACT_KEYS = frozenset({"conversion_boost"})
+
+
+def _source_line(path: Path, line_number: int) -> str | None:
+    try:
+        with path.open(encoding="utf-8") as source:
+            return next(
+                (text.rstrip("\n") for i, text in enumerate(source, start=1) if i == line_number),
+                None,
+            )
+    except (OSError, UnicodeError):
+        return None
 
 
 class ParserError(Exception):
@@ -21,25 +47,13 @@ class ParserError(Exception):
             diagnostic = f"ParserError at line {token.line}, col {token.column}: {message}"
             if token.span is not None and token.span.file != "<memory>":
                 path = Path(token.span.file)
-                try:
-                    with path.open(encoding="utf-8") as source:
-                        line = next(
-                            (text.rstrip("\n") for i, text in enumerate(source, start=1)
-                             if i == token.span.start_line),
-                            None,
-                        )
-                except (OSError, UnicodeError):
-                    line = None
+                header = f"FNL-E102 {path}: line {token.span.start_line}, column {token.span.start_col}"
+                line = _source_line(path, token.span.start_line)
                 if line is not None:
                     width = (token.span.end_col - token.span.start_col
                              if token.span.start_line == token.span.end_line else 1)
-                    excerpt = diagnostic_excerpt(line, token.span.start_col, width)
-                    diagnostic = (
-                        f"FNL-E102 {path}: line {token.span.start_line}, "
-                        f"column {token.span.start_col}\n"
-                        f"{excerpt}\n"
-                        f"{diagnostic}\nHint: Check the expected syntax at this location."
-                    )
+                    header = f"{header}\n{diagnostic_excerpt(line, token.span.start_col, width)}"
+                diagnostic = f"{header}\n{diagnostic}\nHint: Check the expected syntax at this location."
             super().__init__(diagnostic)
         else:
             super().__init__(f"ParserError: {message}")
@@ -90,7 +104,10 @@ class Parser:
             return Parser.from_json_str(content)
         tokens = Lexer(content, file=str(resolved)).tokenize()
         parser = Parser(tokens)
-        if tokens[0].type == TokenType.IDENTIFIER and tokens[0].value == "world":
+        first = tokens[0]
+        if first.type == TokenType.EOF:
+            raise ParserError("Empty source: expected a 'world' or 'strategy' declaration", first)
+        if first.type == TokenType.IDENTIFIER and first.value == "world":
             return parser.parse_world(
                 source_path=resolved, ancestors=ancestors + (resolved,)
             )
@@ -110,7 +127,7 @@ class Parser:
             if not resolved.is_relative_to(root.resolve()):
                 raise ParserError("World module path escapes the allowed directory")
             if not resolved.is_file():
-                raise ParserError("World module not found")
+                raise ParserError(f"World module not found: '{reference}' (resolved to {resolved})")
             return resolved
 
         # Direct .fnls file reference relative to source_path.parent
@@ -123,7 +140,7 @@ class Parser:
             if not resolved.is_relative_to(root.resolve()):
                 raise ParserError("World module path escapes the allowed directory")
             if not resolved.is_file():
-                raise ParserError("World module not found")
+                raise ParserError(f"World module not found: '{reference}' (resolved to {resolved})")
             return resolved
 
         # Package reference (e.g. "ecommerce/d2c_scale" or "@scope/pkg")
@@ -218,7 +235,10 @@ class Parser:
             if cand_fnls.is_file() and cand_fnls.is_relative_to(cand_root.resolve()):
                 return cand_fnls
 
-        raise ParserError("World module not found")
+        raise ParserError(
+            f"World module not found: package '{reference}' is not in .fpm/resolution-map.json "
+            "or any package directory; run 'fnpm install' or check the name"
+        )
 
     def __init__(self, tokens: list[Token]) -> None:
         self.tokens = tokens
@@ -251,123 +271,212 @@ class Parser:
         return curr
 
     def parse_strategy(self) -> StrategyAST:
-        self.expect(TokenType.STRATEGY, "Strategy declaration must start with 'strategy'")
+        self.expect(TokenType.STRATEGY, "Expected a 'world' or 'strategy' declaration")
         name_tok = self.expect(TokenType.IDENTIFIER, "Expected strategy identifier")
         self.expect(TokenType.LBRACE, "Expected '{' after strategy name")
-
-        metadata: dict[str, Any] = {}
-        environment: dict[str, Any] = {}
-        entities_data: dict[str, Any] = {"budgets": {"total_budget": 10000.0}, "audiences": [], "touchpoints": []}
-        logic_flow: list[Any] = []
-        sim_params: dict[str, Any] = {}
-
-        while not self.match(TokenType.RBRACE) and not self.match(TokenType.EOF):
+        sections: dict[str, Any] = {"metadata": {}, "environment": {}, "logic_flow": [], "simulate": {}}
+        entities: dict[str, Any] | None = None
+        while not self._at_block_end("strategy"):
+            keyword = self.current()
             if self.match(TokenType.METADATA):
-                metadata = self._parse_block_map()
+                sections["metadata"] = self._parse_block_map()
             elif self.match(TokenType.ENVIRONMENT):
-                environment = self._parse_block_map()
+                sections["environment"] = self._parse_block_map()
             elif self.match(TokenType.ENTITIES):
-                self.expect(TokenType.LBRACE)
-                while not self.match(TokenType.RBRACE) and not self.match(TokenType.EOF):
-                    if self.match(TokenType.BUDGET):
-                        entities_data["budgets"] = self._parse_budget()
-                    elif self.match(TokenType.AUDIENCE):
-                        entities_data["audiences"].append(self._parse_audience())
-                    elif self.match(TokenType.TOUCHPOINT):
-                        entities_data["touchpoints"].append(self._parse_touchpoint())
-                    else:
-                        raise ParserError(f"Unexpected token in entities block: {self.current().value}", self.current())
+                entities = self._parse_entities()
             elif self.match(TokenType.FLOW):
-                logic_flow = self._parse_flow()
+                sections["logic_flow"] = self._parse_flow()
             elif self.match(TokenType.SIMULATE):
-                sim_params = self._parse_block_map()
+                sections["simulate"] = self._read_strategy_block("simulate", SIMULATE_FIELDS, keyword)
+            elif self.match(TokenType.INVARIANTS):
+                raise ParserError("'invariants' blocks are not supported in strategy files yet", keyword)
             else:
-                self.pos += 1
-
-        ast_dict = {
+                raise ParserError(f"Unexpected '{keyword.value}' in strategy; expected metadata, "
+                                  "environment, entities, flow or simulate", keyword)
+        self.expect(TokenType.EOF, "Unexpected content after strategy declaration")
+        if entities is None or entities["budgets"] is None:
+            raise ParserError("Strategy needs an entities block with a budget", name_tok)
+        return StrategyAST.model_validate({
             "strategy_name": str(name_tok.value),
-            "metadata": metadata,
-            "environment": environment,
-            "entities": entities_data,
-            "logic_flow": logic_flow,
-            "simulation_engine": {"parameters": sim_params} if sim_params else {},
-        }
-        return StrategyAST.model_validate(ast_dict)
+            "metadata": sections["metadata"],
+            "environment": sections["environment"],
+            "entities": entities,
+            "logic_flow": sections["logic_flow"],
+            "simulation_engine": {"parameters": sections["simulate"]} if sections["simulate"] else {},
+        })
+
+    def _at_block_end(self, block: str) -> bool:
+        """Consume a closing brace; fail on end of file instead of accepting a missing `}`."""
+        if self.current().type == TokenType.EOF:
+            raise ParserError(f"Missing '}}' to close the {block} block", self.current())
+        return self.match(TokenType.RBRACE)
+
+    def _parse_entities(self) -> dict[str, Any]:
+        self.expect(TokenType.LBRACE)
+        entities: dict[str, Any] = {"budgets": None, "audiences": [], "touchpoints": []}
+        while not self._at_block_end("entities"):
+            keyword = self.current()
+            if self.match(TokenType.BUDGET):
+                if entities["budgets"] is not None:
+                    raise ParserError("A strategy declares exactly one budget", keyword)
+                entities["budgets"] = self._parse_budget()
+            elif self.match(TokenType.AUDIENCE):
+                entities["audiences"].append(self._parse_audience())
+            elif self.match(TokenType.TOUCHPOINT):
+                entities["touchpoints"].append(self._parse_touchpoint())
+            else:
+                raise ParserError(f"Unexpected token in entities block: {keyword.value}", keyword)
+        return entities
 
     def _parse_block_map(self) -> dict[str, Any]:
+        return {str(key.value): value for key, value, _ in self._parse_block_entries("block")}
+
+    def _parse_block_entries(self, block: str) -> list[tuple[Token, Any, Token]]:
         self.expect(TokenType.LBRACE)
-        res: dict[str, Any] = {}
-        while not self.match(TokenType.RBRACE) and not self.match(TokenType.EOF):
+        entries: list[tuple[Token, Any, Token]] = []
+        seen: set[str] = set()
+        while not self._at_block_end(block):
             key_tok = self.expect(TokenType.IDENTIFIER)
+            if str(key_tok.value) in seen:
+                raise ParserError(f"Duplicate key '{key_tok.value}' in {block} block", key_tok)
+            seen.add(str(key_tok.value))
             self.expect(TokenType.ASSIGN)
-            val = self.current().value
+            value = self._parse_block_value(str(key_tok.value))
+            entries.append((key_tok, value, self.tokens[self.pos - 1]))
+            self.expect(TokenType.SEMICOLON, f"Expected ';' after the value of '{key_tok.value}'")
+        return entries
+
+    _BLOCK_VALUE_TYPES = frozenset(
+        {TokenType.NUMBER, TokenType.PERCENTAGE, TokenType.STRING, TokenType.DURATION, TokenType.IDENTIFIER}
+    )
+
+    def _parse_block_value(self, key: str) -> Any:
+        """Parse one `key = value` right-hand side: a signed number or a single literal token."""
+        negative = self.match(TokenType.MINUS)
+        tok = self.current()
+        if negative:
+            if tok.type not in (TokenType.NUMBER, TokenType.PERCENTAGE):
+                raise ParserError(f"Expected a number after '-' in the value of '{key}'", tok)
             self.pos += 1
-            res[str(key_tok.value)] = val
-            self.match(TokenType.SEMICOLON)
-        return res
+            return -tok.value
+        if tok.type not in self._BLOCK_VALUE_TYPES:
+            raise ParserError(f"Expected a value for '{key}', found {tok.type.name} ('{tok.value}')", tok)
+        self.pos += 1
+        return tok.value
+
+    def _read_strategy_block(self, block: str, fields: dict[str, Any], owner: Token) -> dict[str, Any]:
+        entries = self._parse_block_entries(block)
+        try:
+            return read_block(block, fields, entries, owner)
+        except StrategyFieldError as error:
+            raise ParserError(error.message, error.token) from None
 
     def _parse_budget(self) -> dict[str, Any]:
-        self.expect(TokenType.IDENTIFIER)
-        block = self._parse_block_map()
-        return {
-            "total_budget": float(block.get("total", block.get("total_budget", 10000.0))),
-            "max_cpc_limit": float(block.get("max_cpc", block.get("max_cpc_limit", 2.0))),
-        }
+        name_tok = self.expect(TokenType.IDENTIFIER, "Expected budget identifier")
+        fields = self._read_strategy_block("budget", BUDGET_FIELDS, name_tok)
+        return {"max_cpc_limit": LEGACY_MAX_CPC_LIMIT, **fields}
 
     def _parse_audience(self) -> dict[str, Any]:
-        name_tok = self.expect(TokenType.IDENTIFIER)
-        block = self._parse_block_map()
-        return {
-            "id": str(name_tok.value),
-            "name": str(name_tok.value),
-            "type": str(block.get("type", "cold")),
-            "estimated_size": int(block.get("size", 100000)),
-            "attributes": {
-                "brand_affinity": float(block.get("affinity", 0.5)),
-                "price_sensitivity": float(block.get("price_sensitivity", 0.5)),
-                "fomo_index": float(block.get("fomo", 0.5)),
-            },
-        }
+        name_tok = self.expect(TokenType.IDENTIFIER, "Expected audience identifier")
+        fields = self._read_strategy_block("audience", AUDIENCE_FIELDS, name_tok)
+        attribute_names = ("brand_affinity", "price_sensitivity", "fomo_index", "buying_intent_score")
+        attributes = {name: fields.pop(name) for name in attribute_names if name in fields}
+        return {"id": str(name_tok.value), "name": str(name_tok.value), **fields, "attributes": attributes}
 
     def _parse_touchpoint(self) -> dict[str, Any]:
-        name_tok = self.expect(TokenType.IDENTIFIER)
-        block = self._parse_block_map()
-        return {
-            "id": str(name_tok.value),
-            "type": str(block.get("type", "paid_traffic")),
-            "platform": block.get("platform"),
-            "base_cpc": float(block.get("base_cpc", 0.50)),
-            "ad_creative_score": float(block.get("creative_score", 0.80)),
-            "base_conversion_rate": float(block.get("conversion_rate", 0.03)),
-        }
+        name_tok = self.expect(TokenType.IDENTIFIER, "Expected touchpoint identifier")
+        fields = self._read_strategy_block("touchpoint", TOUCHPOINT_FIELDS, name_tok)
+        return {"id": str(name_tok.value), "ad_creative_score": LEGACY_CREATIVE_SCORE, **fields}
 
     def _parse_flow(self) -> list[Any]:
         self.expect(TokenType.LBRACE)
         steps: list[Any] = []
-        step_counter = 1
-        while not self.match(TokenType.RBRACE) and not self.match(TokenType.EOF):
+        while not self._at_block_end("flow"):
+            keyword = self.current()
             if self.match(TokenType.TRIGGER):
-                self.expect(TokenType.IDENTIFIER)
-                self.expect(TokenType.FROM)
-                src = self.expect(TokenType.IDENTIFIER).value
-                self.expect(TokenType.VIA)
-                via = self.expect(TokenType.IDENTIFIER).value
-                self.expect(TokenType.TO)
-                dest = self.expect(TokenType.IDENTIFIER).value
-                self.match(TokenType.SEMICOLON)
-                steps.append(
-                    {
-                        "step": step_counter,
-                        "action": "TriggerTraffic",
-                        "source": str(src),
-                        "via": str(via),
-                        "destination": str(dest),
-                    }
-                )
-                step_counter += 1
+                steps.append(self._parse_trigger(len(steps) + 1))
+            elif self.match(TokenType.WHEN):
+                steps.append(self._parse_when(len(steps) + 1))
             else:
-                self.pos += 1
+                raise ParserError(f"Unexpected '{keyword.value}' in flow; expected 'trigger' or 'when'", keyword)
         return steps
+
+    def _parse_trigger(self, step: int) -> dict[str, Any]:
+        self.expect(TokenType.IDENTIFIER, "Expected trigger identifier")
+        self.expect(TokenType.FROM)
+        src = self.expect(TokenType.IDENTIFIER).value
+        self.expect(TokenType.VIA)
+        via = self.expect(TokenType.IDENTIFIER).value
+        self.expect(TokenType.TO)
+        dest = self.expect(TokenType.IDENTIFIER).value
+        self.expect(TokenType.SEMICOLON, "Expected ';' after the trigger")
+        return {"step": step, "action": "TriggerTraffic", "source": str(src), "via": str(via), "destination": str(dest)}
+
+    def _parse_when(self, step: int) -> dict[str, Any]:
+        self.expect(TokenType.LPAREN, "Expected '(' after 'when'")
+        condition = self._parse_branch_condition()
+        self.expect(TokenType.RPAREN, "Expected ')' to close the 'when' condition")
+        true_branch = self._parse_branch_actions("when")
+        false_branch = self._parse_branch_actions("else") if self.match(TokenType.ELSE) else []
+        return {
+            "step": step, "type": "ConditionalBranch", "condition": condition,
+            "true_branch": true_branch, "false_branch": false_branch,
+        }
+
+    def _parse_branch_condition(self) -> dict[str, str]:
+        condition: dict[str, str] = {}
+        while True:
+            field_tok = self.expect(TokenType.IDENTIFIER, "Expected a condition field")
+            field = str(field_tok.value)
+            if field in condition:
+                raise ParserError(f"Condition field '{field}' appears twice", field_tok)
+            if field == "user_action":
+                self.expect(TokenType.EQ, "'user_action' is compared with ==")
+                value_tok = self.expect(TokenType.STRING, "Expected a quoted user action")
+                if value_tok.value not in SUPPORTED_USER_ACTIONS:
+                    raise ParserError(f"Unsupported user_action '{value_tok.value}'; the runtime "
+                                      f"executes: {', '.join(SUPPORTED_USER_ACTIONS)}", value_tok)
+            elif field == "time_elapsed":
+                self.expect(TokenType.GTE, "'time_elapsed' is compared with >=")
+                value_tok = self.expect(TokenType.DURATION, "Expected a duration such as 2h")
+            else:
+                raise ParserError(f"Unsupported condition field '{field}'; "
+                                  "supported: user_action, time_elapsed", field_tok)
+            condition[field] = str(value_tok.value)
+            if not (self.current().type == TokenType.IDENTIFIER and self.current().value == "AND"):
+                break
+            self.pos += 1
+        if "user_action" not in condition:
+            raise ParserError("A 'when' condition needs user_action == \"...\"", self.current())
+        return condition
+
+    def _parse_branch_actions(self, block: str) -> list[dict[str, Any]]:
+        self.expect(TokenType.LBRACE, f"Expected '{{' to open the {block} branch")
+        actions: list[dict[str, Any]] = []
+        while not self._at_block_end(block):
+            word = self.expect(TokenType.IDENTIFIER, "Expected 'retarget' or 'do_nothing'")
+            if word.value == "do_nothing":
+                self.expect(TokenType.SEMICOLON, "Expected ';' after 'do_nothing'")
+                actions.append({"action": "DoNothing"})
+            elif word.value == "retarget":
+                actions.append(self._parse_retarget())
+            else:
+                raise ParserError(f"Unknown action '{word.value}'; expected 'retarget' or 'do_nothing'", word)
+        return actions
+
+    def _parse_retarget(self) -> dict[str, Any]:
+        channel = self.expect(TokenType.IDENTIFIER, "Expected the retargeting touchpoint")
+        payload: dict[str, Any] = {}
+        impact: dict[str, float] = {}
+        for key_tok, value, _ in self._parse_block_entries("retarget"):
+            key = str(key_tok.value)
+            if key in IMPACT_KEYS:
+                impact[key] = float(value)
+            else:
+                payload[key] = value
+        self.match(TokenType.SEMICOLON)
+        return {"action": "ExecuteRetargeting", "channel": str(channel.value),
+                "payload": payload, "expected_impact": impact}
 
 
     def _record_world_error(self, error: ParserError) -> None:
@@ -460,7 +569,12 @@ class Parser:
         if imports and source_path is None:
             raise ParserError("World module imports require a source file path")
         for reference, selected, source_token in imports:
-            path = self._module_path(reference, source_path)
+            try:
+                path = self._module_path(reference, source_path)
+            except ParserError as error:
+                if error.token is not None:
+                    raise
+                raise ParserError(str(error).removeprefix("ParserError: "), source_token) from None
             module = self._load_file(path, ancestors, via=source_token)
             if not isinstance(module, WorldAST):
                 raise ParserError("World module must contain a world declaration")
