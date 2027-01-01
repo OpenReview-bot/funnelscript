@@ -15,31 +15,30 @@ from funnelscript.models import StrategyAST
 from funnelscript.tokens import Lexer, SourceSpan, Token, TokenType, diagnostic_excerpt
 
 
+def _source_line(path: Path, line_number: int) -> str | None:
+    try:
+        with path.open(encoding="utf-8") as source:
+            return next(
+                (text.rstrip("\n") for i, text in enumerate(source, start=1) if i == line_number),
+                None,
+            )
+    except (OSError, UnicodeError):
+        return None
+
+
 class ParserError(Exception):
     def __init__(self, message: str, token: Token | None = None) -> None:
         if token:
             diagnostic = f"ParserError at line {token.line}, col {token.column}: {message}"
             if token.span is not None and token.span.file != "<memory>":
                 path = Path(token.span.file)
-                try:
-                    with path.open(encoding="utf-8") as source:
-                        line = next(
-                            (text.rstrip("\n") for i, text in enumerate(source, start=1)
-                             if i == token.span.start_line),
-                            None,
-                        )
-                except (OSError, UnicodeError):
-                    line = None
+                header = f"FNL-E102 {path}: line {token.span.start_line}, column {token.span.start_col}"
+                line = _source_line(path, token.span.start_line)
                 if line is not None:
                     width = (token.span.end_col - token.span.start_col
                              if token.span.start_line == token.span.end_line else 1)
-                    excerpt = diagnostic_excerpt(line, token.span.start_col, width)
-                    diagnostic = (
-                        f"FNL-E102 {path}: line {token.span.start_line}, "
-                        f"column {token.span.start_col}\n"
-                        f"{excerpt}\n"
-                        f"{diagnostic}\nHint: Check the expected syntax at this location."
-                    )
+                    header = f"{header}\n{diagnostic_excerpt(line, token.span.start_col, width)}"
+                diagnostic = f"{header}\n{diagnostic}\nHint: Check the expected syntax at this location."
             super().__init__(diagnostic)
         else:
             super().__init__(f"ParserError: {message}")
@@ -89,7 +88,10 @@ class Parser:
             return Parser.from_json_str(content)
         tokens = Lexer(content, file=str(resolved)).tokenize()
         parser = Parser(tokens)
-        if tokens[0].type == TokenType.IDENTIFIER and tokens[0].value == "world":
+        first = tokens[0]
+        if first.type == TokenType.EOF:
+            raise ParserError("Empty source: expected a 'world' or 'strategy' declaration", first)
+        if first.type == TokenType.IDENTIFIER and first.value == "world":
             return parser.parse_world(
                 source_path=resolved, ancestors=ancestors + (resolved,)
             )
@@ -109,7 +111,7 @@ class Parser:
             if not resolved.is_relative_to(root.resolve()):
                 raise ParserError("World module path escapes the allowed directory")
             if not resolved.is_file():
-                raise ParserError("World module not found")
+                raise ParserError(f"World module not found: '{reference}' (resolved to {resolved})")
             return resolved
 
         # Direct .fnls file reference relative to source_path.parent
@@ -122,7 +124,7 @@ class Parser:
             if not resolved.is_relative_to(root.resolve()):
                 raise ParserError("World module path escapes the allowed directory")
             if not resolved.is_file():
-                raise ParserError("World module not found")
+                raise ParserError(f"World module not found: '{reference}' (resolved to {resolved})")
             return resolved
 
         # Package reference (e.g. "ecommerce/d2c_scale" or "@scope/pkg")
@@ -217,7 +219,10 @@ class Parser:
             if cand_fnls.is_file() and cand_fnls.is_relative_to(cand_root.resolve()):
                 return cand_fnls
 
-        raise ParserError("World module not found")
+        raise ParserError(
+            f"World module not found: package '{reference}' is not in .fpm/resolution-map.json "
+            "or any package directory; run 'fnpm install' or check the name"
+        )
 
     def __init__(self, tokens: list[Token]) -> None:
         self.tokens = tokens
@@ -250,7 +255,7 @@ class Parser:
         return curr
 
     def parse_strategy(self) -> StrategyAST:
-        self.expect(TokenType.STRATEGY, "Strategy declaration must start with 'strategy'")
+        self.expect(TokenType.STRATEGY, "Expected a 'world' or 'strategy' declaration")
         name_tok = self.expect(TokenType.IDENTIFIER, "Expected strategy identifier")
         self.expect(TokenType.LBRACE, "Expected '{' after strategy name")
 
@@ -475,7 +480,12 @@ class Parser:
         if imports and source_path is None:
             raise ParserError("World module imports require a source file path")
         for reference, selected, source_token in imports:
-            path = self._module_path(reference, source_path)
+            try:
+                path = self._module_path(reference, source_path)
+            except ParserError as error:
+                if error.token is not None:
+                    raise
+                raise ParserError(str(error).removeprefix("ParserError: "), source_token) from None
             module = self._load_file(path, ancestors, via=source_token)
             if not isinstance(module, WorldAST):
                 raise ParserError("World module must contain a world declaration")
