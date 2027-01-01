@@ -14,8 +14,9 @@ funnelscript [--help] <command> [options]
 
 | Command | Description | Standard Exit Codes |
 | :--- | :--- | :--- |
-| `check <file>` | Static semantic verification, Tarjan cycle detection, and invariant analysis | `0` (clean), `1` (defect), `2` (I/O error) |
-| `compile <file>` | Alias for `check` | `0`, `1`, `2` |
+| `check <file>... [--format text\|json]` | Static semantic verification, Tarjan cycle detection, and invariant analysis for one or more files | `0` (clean), `1` (defect), `2` (I/O error); worst result across files |
+| `compile <file>...` | Alias for `check` | `0`, `1`, `2` |
+| `lsp` | Language Server Protocol server on stdio: diagnostics on open and change, whole-document formatting, go-to-definition | `0` after `shutdown` then `exit`, else `1` |
 | `run-world <file>` | Execute explicit events against typed World rules without external effects | `0` (pass), `1` (World or event error) |
 | `simulate <file>` | Vectorized Monte Carlo simulation & liquidity stress-testing | `0` (pass), `1` (lint error), `2` (I/O error) |
 | `init <name>` | Scaffold the legacy campaign JSON template | `0` (created) |
@@ -35,6 +36,8 @@ Continue with `funnelscript check first.fnls`, then use `run-world --event` with
 ## Detailed Command Documentation
 
 ### 1. `funnelscript check`
+
+`check` accepts several files and exits with the worst result among them. Each failure prints as `error[CODE]: message`, then `--> file:line:column`, a source excerpt with a caret under the exact range, and a hint; every code is listed in [DIAGNOSTICS.md](DIAGNOSTICS.md). `--format json` prints one document instead (`{"version": 1, "files_checked", "error_count", "diagnostics": [{"file", "code", "message", "severity", "line", "column", "end_line", "end_column", "hint"}]}`), for editors and CI. Positions are 1-based; `end_column` is exclusive; schema validation errors carry no position.
 
 For a legacy strategy input, `check` runs marketing-specific analysis. For a source `world` declaration, the same command performs World parsing, primitive-state type checks, event/rule validation and import resolution; it does **not** run the campaign graph linter or execute the World. Legacy strategy diagnostics include:
 - **Graph Reachability:** Ensures all audiences and touchpoints connect to valid traffic flows.
@@ -171,3 +174,12 @@ funnelscript schema --output spec/schema.json
 ### Phase 003 arithmetic and EOF diagnostic boundary
 
 World rules support one exact-typed binary `+`, `-`, `*`, or `/` expression (`state OP literal|state|payload.field`); `/` returns float, zero divisors and non-finite float arithmetic are rejected, and `//` remains a comment. Missing operands and exhausted parser streams raise deliberate parser errors. Use `--event Counter.Pulse@0` for `examples/counter_world.fnls`: `Counter.Tick@0` belongs to `examples/guarded_world.fnls` and is not declared in that counter example. See [World Rules Language Reference](LANGUAGE_REFERENCE_WORLD_RULES.md).
+
+## Editor integration (`funnelscript lsp`)
+
+`funnelscript lsp` speaks the Language Server Protocol over stdin/stdout with no extra dependencies. It re-checks the open buffer on every change and publishes diagnostics with the same codes as `check`, formats the whole document with `funnelscript fmt` rules, and resolves go-to-definition for declarations, states, events and rules, including declarations imported from other files. Any LSP client can start it; for example, in Neovim:
+
+```lua
+vim.lsp.start({ name = "funnelscript", cmd = { "funnelscript", "lsp" }, root_dir = vim.fn.getcwd() })
+```
+

@@ -48,11 +48,11 @@ def test_check_command_reports_code_snippet_and_caret(tmp_path: Path, capsys):
     source.write_text("world W {\n  entity E { state count: int = ; }\n}", encoding="utf-8")
     assert check_command(str(source)) == 1
     text = capsys.readouterr().out
-    assert "Parse Error" in text
+    assert "error[FNL-E102]: Expected state literal" in text
     assert "FNL-E102" in text
     assert "state count: int = ;" in text
     assert "^" in text
-    assert "line 2" in text
+    assert "invalid.fnls:2:" in text
 
 
 def test_lexical_error_reports_source_with_caret_and_code(tmp_path: Path, capsys):
@@ -63,4 +63,4 @@ def test_lexical_error_reports_source_with_caret_and_code(tmp_path: Path, capsys
     assert "FNL-E101" in text
     assert "entity E { ? }" in text
     assert "^" in text
-    assert "line 2" in text
+    assert "illegal.fnls:2:14" in text

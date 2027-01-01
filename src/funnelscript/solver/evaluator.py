@@ -27,13 +27,18 @@ class CanonicalResponseEvaluator:
         self.k_sat = np.array([ch.k_sat for ch in channels], dtype=float)
         self.alpha = np.array([ch.alpha for ch in channels], dtype=float)
 
-    def evaluate_channel_revenues(self, w: np.ndarray) -> np.ndarray:
-        """Evaluates revenue per channel given simplex weight vector w."""
-        spend = self.total_budget * w
+    def evaluate_channel_revenues_at_spend(self, spend: np.ndarray) -> np.ndarray:
+        """Revenue per channel for an explicit spend vector.
+
+        The single-period solver reaches this through simplex weights, and the
+        multi-period planner calls it per day, so both paths evaluate the same
+        Hill curve and cannot drift apart.
+        """
+        spend = np.asarray(spend, dtype=float)
         # Handle zero or negative spend cleanly
         valid = spend > 0.0
         rev = np.zeros(self.m, dtype=float)
-        
+
         if np.any(valid):
             s_val = spend[valid]
             k_val = self.k_sat[valid]
@@ -45,6 +50,28 @@ class CanonicalResponseEvaluator:
             rev[valid] = v_val * s_pow / (k_pow + s_pow)
 
         return rev
+
+    def evaluate_channel_revenues(self, w: np.ndarray) -> np.ndarray:
+        """Evaluates revenue per channel given simplex weight vector w."""
+        return self.evaluate_channel_revenues_at_spend(self.total_budget * w)
+
+    def marginal_revenue_at_spend(self, spend: np.ndarray) -> np.ndarray:
+        """d(revenue)/d(spend) per channel at an explicit spend vector."""
+        spend = np.asarray(spend, dtype=float)
+        grad = np.zeros(self.m, dtype=float)
+        valid = spend > 1e-9
+        if np.any(valid):
+            s_val = spend[valid]
+            k_pow = self.k_sat[valid] ** self.alpha[valid]
+            denom = (k_pow + s_val ** self.alpha[valid]) ** 2
+            grad[valid] = (
+                self.v_max[valid]
+                * self.alpha[valid]
+                * s_val ** (self.alpha[valid] - 1.0)
+                * k_pow
+                / denom
+            )
+        return grad
 
     def evaluate_revenue(self, w: np.ndarray) -> float:
         """Total revenue across all channels."""
@@ -96,7 +123,11 @@ class CanonicalResponseEvaluator:
         Classifies spend recommendations to prevent prior-dominated posteriors
         from being presented as empirical evidence.
         """
-        spend = self.total_budget * w
+        return self.classify_spend_support_at_spend(self.total_budget * w)
+
+    def classify_spend_support_at_spend(self, spend: np.ndarray) -> Dict[str, EmpiricalSupportMetadata]:
+        """Spend-support classification for an explicit per-channel spend vector."""
+        spend = np.asarray(spend, dtype=float)
         diagnostics: Dict[str, EmpiricalSupportMetadata] = {}
 
         for i, ch in enumerate(self.channels):

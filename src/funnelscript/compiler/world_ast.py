@@ -13,6 +13,8 @@ from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, Field
 
+from funnelscript.compiler.error_codes import GENERIC_HINT, classify_world_error
+from funnelscript.int64 import is_out_of_int64
 from funnelscript.tokens import SourceSpan, diagnostic_excerpt
 
 
@@ -207,17 +209,19 @@ class WorldTypeError(ValueError):
         message: str,
         *,
         span: SourceSpan | None = None,
-        code: str = "FNL-T201",
+        code: str | None = None,
         expected: str | None = None,
         inferred: str | None = None,
-        remediation: str = "Verify declaration names, field references, and primitive types.",
+        remediation: str | None = None,
     ) -> None:
         super().__init__(message)
+        default_code, default_hint = classify_world_error(message)
+        self.message = message
         self.span = span
-        self.code = code
+        self.code = code or default_code
         self.expected = expected
         self.inferred = inferred
-        self.remediation = remediation
+        self.remediation = remediation or (default_hint if code is None else GENERIC_HINT)
 
     def __str__(self) -> str:
         message = super().__str__()
@@ -300,6 +304,11 @@ class WorldTypeChecker:
                         raise WorldTypeError(
                             f"Type mismatch for '{declaration.name}.{state.name}': "
                             f"expected {state.type_name}, got {type(state.value).__name__}"
+                        )
+                    if is_out_of_int64(state.value):
+                        raise WorldTypeError(
+                            f"Integer initializer for '{declaration.name}.{state.name}' is outside "
+                            "the signed 64-bit range"
                         )
                 else:
                     from funnelscript.compiler.dimensions import DimensionParser
@@ -524,6 +533,8 @@ class WorldTypeChecker:
                 raise WorldTypeError(
                     f"Type mismatch in guard '{guard.field}': expected {type_name}"
                 )
+            if is_out_of_int64(guard.value):
+                raise WorldTypeError(f"Integer in guard '{guard.field}' is outside the signed 64-bit range")
             if guard.operator in ("<", "<=", ">", ">=") and type_name not in ("int", "float"):
                 raise WorldTypeError("Ordered guard comparisons require numeric types")
         else:
@@ -544,9 +555,22 @@ class WorldTypeChecker:
         cls, expr: StateExpression, types: dict[str, str],
         payload_types: dict[str, str] | None = None,
     ) -> str:
+        """Type an expression, attributing any failure to the innermost located node."""
+        if isinstance(expr, LocatedNode) and expr.span is not None:
+            with _located(expr):
+                return cls._expression_type_at(expr, types, payload_types)
+        return cls._expression_type_at(expr, types, payload_types)
+
+    @classmethod
+    def _expression_type_at(
+        cls, expr: StateExpression, types: dict[str, str],
+        payload_types: dict[str, str] | None = None,
+    ) -> str:
         if isinstance(expr, LiteralExpression):
             if type(expr.value) is float and not math.isfinite(expr.value):
                 raise WorldTypeError("Non-finite float literal")
+            if is_out_of_int64(expr.value):
+                raise WorldTypeError("Integer literal is outside the signed 64-bit range")
             for name, value_type in cls.PRIMITIVES.items():
                 if type(expr.value) is value_type:
                     return name

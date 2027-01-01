@@ -28,6 +28,13 @@ from funnelscript.solver.simplex import (
     project_onto_simplex,
 )
 from funnelscript.solver.evaluator import CanonicalResponseEvaluator
+from funnelscript.solver.multiperiod import (
+    CashEnvelope,
+    DailyPlan,
+    MultiPeriodInput,
+    MultiPeriodPlan,
+    MultiPeriodPlanner,
+)
 from funnelscript.solver.optimizer import DeterministicMarketingSolver
 from funnelscript.solver.sensitivity import (
     FunnelBottleneckSensitivity,
@@ -56,6 +63,11 @@ __all__ = [
     "project_onto_simplex",
     "CanonicalResponseEvaluator",
     "DeterministicMarketingSolver",
+    "CashEnvelope",
+    "DailyPlan",
+    "MultiPeriodInput",
+    "MultiPeriodPlan",
+    "MultiPeriodPlanner",
     "FunnelBottleneckSensitivity",
     "analyze_funnel_bottlenecks",
     "FunnelScriptSolverService",
