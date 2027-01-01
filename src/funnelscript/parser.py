@@ -299,11 +299,27 @@ class Parser:
         while not self.match(TokenType.RBRACE) and not self.match(TokenType.EOF):
             key_tok = self.expect(TokenType.IDENTIFIER)
             self.expect(TokenType.ASSIGN)
-            val = self.current().value
-            self.pos += 1
-            res[str(key_tok.value)] = val
+            res[str(key_tok.value)] = self._parse_block_value(str(key_tok.value))
             self.match(TokenType.SEMICOLON)
         return res
+
+    _BLOCK_VALUE_TYPES = frozenset(
+        {TokenType.NUMBER, TokenType.PERCENTAGE, TokenType.STRING, TokenType.DURATION, TokenType.IDENTIFIER}
+    )
+
+    def _parse_block_value(self, key: str) -> Any:
+        """Parse one `key = value` right-hand side: a signed number or a single literal token."""
+        negative = self.match(TokenType.MINUS)
+        tok = self.current()
+        if negative:
+            if tok.type not in (TokenType.NUMBER, TokenType.PERCENTAGE):
+                raise ParserError(f"Expected a number after '-' in the value of '{key}'", tok)
+            self.pos += 1
+            return -tok.value
+        if tok.type not in self._BLOCK_VALUE_TYPES:
+            raise ParserError(f"Expected a value for '{key}', found {tok.type.name} ('{tok.value}')", tok)
+        self.pos += 1
+        return tok.value
 
     def _parse_budget(self) -> dict[str, Any]:
         self.expect(TokenType.IDENTIFIER)
