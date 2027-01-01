@@ -62,6 +62,10 @@ class SimulationEngine:
         average_order_value: float = 120.0,
         payment_fee_pct: float = 0.029,
         min_operational_reserve: float = 50.0,
+        spend_schedule: list[float] | None = None,
+        initial_cash: float | None = None,
+        settlement_delay_days: int | None = None,
+        timeframe_days: int | None = None,
     ) -> None:
         self.ast = ast
         self.aov = average_order_value
@@ -74,6 +78,19 @@ class SimulationEngine:
         self.initial_cash = getattr(ast.entities.budgets, "initial_cash", 10000.0)
         self.settlement_delay = getattr(ast.entities.budgets, "settlement_delay_days", 3)
 
+        # Explicit overrides, used when a plan supplies its own assumptions. A
+        # schedule replaces the flat daily budget, so the horizon is its length.
+        self.spend_schedule = (
+            [float(value) for value in spend_schedule] if spend_schedule is not None else None
+        )
+        if self.spend_schedule is not None:
+            self.total_budget = float(sum(self.spend_schedule))
+        if initial_cash is not None:
+            self.initial_cash = float(initial_cash)
+        if settlement_delay_days is not None:
+            self.settlement_delay = int(settlement_delay_days)
+        self.timeframe_override = int(timeframe_days) if timeframe_days is not None else None
+
     def run(
         self,
         num_trials: int = 100,
@@ -84,7 +101,9 @@ class SimulationEngine:
         """Executes Monte Carlo trials with vectorized agent dynamics."""
         sim_params = self.ast.simulation_engine.parameters
         count = agents_count or int(sim_params.get("virtual_agents_count", 10000))
-        timeframe_days = int(sim_params.get("timeframe_days", 14))
+        timeframe_days = self.timeframe_override or int(sim_params.get("timeframe_days", 14))
+        if self.spend_schedule is not None and self.timeframe_override is None:
+            timeframe_days = len(self.spend_schedule)
         sigma = float(sim_params.get("randomness_factor_sigma", 0.15))
 
         trials: list[TrialResult] = []
@@ -148,7 +167,7 @@ class SimulationEngine:
         buffer_len = timeframe_days + self.settlement_delay + 10
         receivables_schedule = np.zeros(buffer_len, dtype=float)
 
-        daily_budget = self.total_budget / timeframe_days
+        flat_daily_budget = self.total_budget / timeframe_days
         agents_per_day = max(1, count // timeframe_days)
 
         snapshots: list[DailySnapshot] = []
@@ -167,8 +186,15 @@ class SimulationEngine:
                 insolvency_triggered = True
 
             # Determine spend headroom for today
-            day_target_spend = min(daily_budget, max(0.0, liquid_cash - self.min_reserve), max(0.0, self.total_budget - total_spend))
-            if day_target_spend < daily_budget * 0.50 and total_spend < self.total_budget:
+            if self.spend_schedule is not None:
+                planned_today = (
+                    self.spend_schedule[day] if day < len(self.spend_schedule) else 0.0
+                )
+            else:
+                planned_today = flat_daily_budget
+
+            day_target_spend = min(planned_today, max(0.0, liquid_cash - self.min_reserve), max(0.0, self.total_budget - total_spend))
+            if planned_today > 0.0 and day_target_spend < planned_today * 0.50 and total_spend < self.total_budget:
                 insolvency_triggered = True
 
             day_spend = 0.0
@@ -303,6 +329,7 @@ class SimulationEngine:
                         gross_revenue=gross_rev_today,
                         settled_revenue=matured_cash,
                         liquid_cash=liquid_cash,
+                        spend_target=day_target_spend,
                         pending_receivables=pending_total,
                         state_distribution=state_counts,
                     )
