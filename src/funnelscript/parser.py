@@ -57,6 +57,7 @@ class ParserError(Exception):
             super().__init__(diagnostic)
         else:
             super().__init__(f"ParserError: {message}")
+        self.message = message
         self.token = token
 
 

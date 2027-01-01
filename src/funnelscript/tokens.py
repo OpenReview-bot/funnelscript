@@ -124,6 +124,7 @@ class LexerError(ValueError):
                 f"{diagnostic}\nHint: Correct the invalid source character or literal."
             )
         super().__init__(diagnostic)
+        self.message = message
         self.line = line
         self.column = column
         self.file = file

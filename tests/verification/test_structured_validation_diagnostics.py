@@ -37,7 +37,7 @@ def test_cli_validation_error_has_code_and_structural_paths(
     assert "FNL-T202" in rendered
     assert "entities.audiences[0].estimated_size" in rendered
     assert "entities.touchpoints[0].base_cpc" in rendered
-    assert "Hint:" in rendered
+    assert "= hint:" in rendered
     assert "input_value=" not in rendered
     assert "pydantic.dev" not in rendered
     assert "Traceback" not in rendered
@@ -53,10 +53,10 @@ def test_json_syntax_error_has_real_line_column_caret(
     rendered = capsys.readouterr().out
     assert "FNL-E103" in rendered
     assert "invalid.json" in rendered or "invalid.json" in "".join(rendered.split())
-    assert "line 3, column 14" in rendered
+    assert "invalid.json:3:14" in "".join(rendered.split())
     assert '"entities": BAD' in rendered
     assert "^" in rendered
-    assert "Hint:" in rendered
+    assert "= hint:" in rendered
     assert "Traceback" not in rendered
 
 
@@ -97,7 +97,7 @@ def test_simulate_reuses_validation_diagnostic_without_traceback(
     assert simulate_command(str(path), trials=1, agents=1) == 1
     rendered = capsys.readouterr().out
     assert "FNL-T202" in rendered
-    assert "Hint:" in rendered
+    assert "= hint:" in rendered
     assert "Traceback" not in rendered
 
 
@@ -109,9 +109,9 @@ def test_json_end_of_file_reports_decoder_position(
     assert check_command(str(path)) == 1
     rendered = capsys.readouterr().out
     assert "FNL-E103" in rendered
-    assert "line 1, column 2" in rendered
+    assert "incomplete.json:1:2" in "".join(rendered.split())
     assert "^" in rendered
-    assert "Hint:" in rendered
+    assert "= hint:" in rendered
 
 
 def test_pydantic_root_validator_path_has_no_invented_source_span():

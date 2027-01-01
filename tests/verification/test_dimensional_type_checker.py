@@ -376,5 +376,5 @@ class TestCLICheckDiagnosticRendering:
         assert "FNL-T201" in out
         assert "Dimensional mismatch" in out
         assert "^" in out
-        assert "Hint:" in out
+        assert "= hint:" in out
         assert "Traceback" not in out
