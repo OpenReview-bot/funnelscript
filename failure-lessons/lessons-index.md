@@ -41,6 +41,7 @@ This index categorizes all engineering failures, debugging breakthroughs, and re
 | **FL-030** | [Test Probe Did Not Mirror Runtime Discovery](test-environment-probe-must-mirror-runtime.md) | Testing & Verification | **Resolved** | Availability probe accepted a directory the runtime could not import |
 | **FL-031** | [Executable Name Collision With an Unrelated Tool](fnpm-executable-discovery.md) | Packaging & Dependencies | **Resolved** | Forwarded to whatever `fpm` was first on `PATH`, which may be the Fortran tool |
 | **FL-032** | [Absolute Throughput Gate Flaky Under Contention](absolute-throughput-gate-flaky-under-contention.md) | Testing & Verification | **Resolved** | Host-specific absolute throughput constant asserted in the default suite |
+| **FL-033** | [Formatter Must Be Lossless](formatter-must-be-lossless.md) | Tooling | **Resolved** | `fmt` deleted comments and rewrote comparisons while staying idempotent |
 
 ---
 
