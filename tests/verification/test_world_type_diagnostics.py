@@ -17,36 +17,36 @@ from funnelscript.parser import Parser
 
 
 @pytest.mark.parametrize(
-    ("source", "line", "column", "message"),
+    ("source", "line", "column", "message", "code"),
     [
         (
             "world W {\n  entity E {\n    state active: bool = 1;\n  }\n}\n",
-            3, 5, "Type mismatch",
+            3, 5, "Type mismatch", "FNL-T201",
         ),
         (
             "world W {\n  entity E {\n    state n: int = 1;\n    state n: int = 2;\n  }\n}\n",
-            4, 5, "Duplicate state",
+            4, 5, "Duplicate state", "FNL-T210",
         ),
         (
             "world W {\n  entity E {}\n  agent E {}\n}\n",
-            3, 3, "Duplicate declaration",
+            3, 3, "Duplicate declaration", "FNL-T210",
         ),
         (
             "world W {\n  entity E {\n    state n: int = 1;\n    rule R on event Tick {\n      transition missing = n + 1;\n    }\n  }\n}\n",
-            5, 7, "Unknown transition target",
+            5, 7, "Unknown transition target", "FNL-T211",
         ),
         (
             "world W {\n  entity E {\n    state n: int = 1;\n    rule R on event Tick when (missing == 1) {\n      transition n = 2;\n    }\n  }\n}\n",
-            4, 26, "Unknown guard field",
+            4, 26, "Unknown guard field", "FNL-T211",
         ),
         (
             "world W {\n  entity E {\n    event Tick(value: bogus);\n  }\n}\n",
-            3, 16, "Unknown event field type",
+            3, 16, "Unknown event field type", "FNL-T211",
         ),
     ],
 )
 def test_world_semantic_errors_have_source_location(
-    tmp_path: Path, source: str, line: int, column: int, message: str,
+    tmp_path: Path, source: str, line: int, column: int, message: str, code: str,
 ):
     path = tmp_path / "world.fnls"
     path.write_text(source)
@@ -57,7 +57,8 @@ def test_world_semantic_errors_have_source_location(
     assert error.span.file == str(path)
     assert (error.span.start_line, error.span.start_col) == (line, column)
     rendered = str(error)
-    assert "FNL-T201" in rendered
+    assert error.code == code
+    assert code in rendered
     assert f"line {line}, column {column}" in rendered
     assert "^" in rendered
     assert "Hint:" in rendered

@@ -13,6 +13,7 @@ from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, Field
 
+from funnelscript.compiler.error_codes import GENERIC_HINT, classify_world_error
 from funnelscript.tokens import SourceSpan, diagnostic_excerpt
 
 
@@ -207,17 +208,19 @@ class WorldTypeError(ValueError):
         message: str,
         *,
         span: SourceSpan | None = None,
-        code: str = "FNL-T201",
+        code: str | None = None,
         expected: str | None = None,
         inferred: str | None = None,
-        remediation: str = "Verify declaration names, field references, and primitive types.",
+        remediation: str | None = None,
     ) -> None:
         super().__init__(message)
+        default_code, default_hint = classify_world_error(message)
+        self.message = message
         self.span = span
-        self.code = code
+        self.code = code or default_code
         self.expected = expected
         self.inferred = inferred
-        self.remediation = remediation
+        self.remediation = remediation or (default_hint if code is None else GENERIC_HINT)
 
     def __str__(self) -> str:
         message = super().__str__()
@@ -541,6 +544,17 @@ class WorldTypeChecker:
 
     @classmethod
     def _expression_type(
+        cls, expr: StateExpression, types: dict[str, str],
+        payload_types: dict[str, str] | None = None,
+    ) -> str:
+        """Type an expression, attributing any failure to the innermost located node."""
+        if isinstance(expr, LocatedNode) and expr.span is not None:
+            with _located(expr):
+                return cls._expression_type_at(expr, types, payload_types)
+        return cls._expression_type_at(expr, types, payload_types)
+
+    @classmethod
+    def _expression_type_at(
         cls, expr: StateExpression, types: dict[str, str],
         payload_types: dict[str, str] | None = None,
     ) -> str:
