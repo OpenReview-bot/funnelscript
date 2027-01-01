@@ -24,6 +24,7 @@ git clone https://github.com/funnelscript/funnelscript.git
 cd funnelscript
 uv sync --locked --dev
 uv run pytest -v
+uv run ruff check src tests scripts
 uv build
 ```
 
