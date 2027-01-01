@@ -37,6 +37,7 @@ This index categorizes all engineering failures, debugging breakthroughs, and re
 | **FL-026** | [Terminal Width Diagnostic Wrapping](terminal-width-wrapping-diagnostic-assertions.md) | CLI & Verification | **Resolved** | Rich console 80-col wrapping breaking path assertions in CI |
 | **FL-027** | [Subsystem Bridge CI Isolation](cross-repo-subsystem-bridge-ci-isolation.md) | Integration & Tooling | **Resolved** | Assuming sibling repo availability in isolated CI runners |
 | **FL-028** | [Zombie Branch Protection Status Checks](decoupled-subsystem-zombie-branch-protection.md) | GitHub & Governance | **Resolved** | Stale required status checks persisting after subsystem decoupling |
+| **FL-033** | [Formatter Must Be Lossless](formatter-must-be-lossless.md) | Tooling | **Resolved** | `fmt` deleted comments and rewrote comparisons while staying idempotent |
 
 ---
 
