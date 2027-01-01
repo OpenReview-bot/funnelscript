@@ -118,6 +118,6 @@ def test_cycle_cli_reports_originating_import_without_traceback(
     assert "FNL-E102" in diagnostic
     assert "Cyclic World module import" in diagnostic
     assert "b.fnls" in diagnostic or "b.fnls" in "".join(diagnostic.split())
-    assert "column 10" in diagnostic
-    assert "ParserError at line 2, col 10" in diagnostic
+    assert ":2:10" in diagnostic
+    assert 'import "a.fnls" as A;' in diagnostic
     assert "Traceback" not in diagnostic

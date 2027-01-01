@@ -21,19 +21,13 @@ from pathlib import Path
 
 from pydantic import ValidationError
 from rich.console import Console
-from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
-from funnelscript.compiler.diagnostics import (
-    DimensionalTypeError,
-    TraitConformanceError,
-    render_compiler_error,
-)
-from funnelscript.compiler.linter import FunnelLinter, LintSeverity, WorldLinter
+from funnelscript.check_runner import check_files
+from funnelscript.compiler.report import diagnostics_from_exception, render_text
 from funnelscript.compiler.schema import export_json_schema
 from funnelscript.compiler.world_ast import WorldAST, WorldTypeError
-from funnelscript.compiler.world_lint import WorldLinter as WorldHygieneLinter
 from funnelscript.core.event_machine import Event
 from funnelscript.formatter import format_funnelscript
 from funnelscript.parser import Parser, ParserError
@@ -58,129 +52,12 @@ WORLD_STARTER = """world MarketingPreview {
 """
 
 
-def check_command(file_path: str, quiet: bool = False) -> int:
-    """Validates syntax, parses AST, and runs full semantic linting.
-    
-    Exit codes:
-      0: Success (clean or warnings only)
-      1: Critical invariant failure / Parse error
-      2: File I/O error
+def check_command(file_path: str, quiet: bool = False, output_format: str = "text") -> int:
+    """Validate syntax, types and lints for one file.
+
+    Exit codes: 0 success (clean or warnings only), 1 errors, 2 file I/O failure.
     """
-    path = Path(file_path)
-    if file_path.endswith(".fnl") or path.suffix == ".fnl":
-        suggested = file_path[:-4] + ".fnls" if file_path.endswith(".fnl") else str(path.with_suffix(".fnls"))
-        if not quiet:
-            console.print(
-                Panel(
-                    f"[bold red]❌ Migration Guard:[/bold red] FunnelScript source files have migrated from [yellow].fnl[/yellow] to [bold green].fnls[/bold green].\n"
-                    f"Please rename '{file_path}' to '{suggested}'.",
-                    border_style="red",
-                )
-            )
-        else:
-            print(
-                f"Error: FunnelScript source files have migrated from .fnl to .fnls. Please rename '{file_path}' to '{suggested}'.",
-                file=sys.stderr,
-            )
-        return 1
-    if not path.exists():
-        if not quiet:
-            console.print(Panel(f"[bold red]❌ File Not Found:[/bold red] {file_path}", border_style="red"))
-        return 2
-
-    try:
-        ast = Parser.from_file(str(path))
-    except WorldTypeError as exc:
-        if not quiet:
-            console.print(Panel(f"[bold red]❌ Type Error:[/bold red]\n{escape(render_compiler_error(exc, path))}", border_style="red"))
-        return 1
-    except (LexerError, ParserError, ValidationError, json.JSONDecodeError) as exc:
-        if not quiet:
-            console.print(Panel(f"[bold red]❌ Parse Error:[/bold red]\n{escape(render_compiler_error(exc, path))}", border_style="red"))
-        return 1
-    except (OSError, UnicodeError) as exc:
-        print(f"Input I/O error: {exc}", file=sys.stderr)
-        return 2
-
-    if isinstance(ast, WorldAST):
-        world_findings = WorldHygieneLinter(ast).lint()
-        if not quiet:
-            for finding in world_findings:
-                console.print(
-                    Panel(
-                        escape(finding.render()),
-                        title=f"World hygiene: {finding.code}",
-                        border_style="yellow",
-                    )
-                )
-        try:
-            WorldLinter(ast).check()
-        except (TraitConformanceError, DimensionalTypeError, WorldTypeError) as exc:
-            if not quiet:
-                console.print(Panel(f"[bold red]❌ Static Analysis Error:[/bold red]\n{escape(render_compiler_error(exc, path))}", border_style="red"))
-            return 1
-
-        if not quiet:
-            entities = sum(d.kind == "entity" for d in ast.declarations)
-            agents = sum(d.kind == "agent" for d in ast.declarations)
-            console.print(
-                Panel(
-                    f"[green]World Type Check Passed[/green]\n"
-                    f"World: {ast.name} | Entities: {entities} | Agents: {agents}",
-                    title="FunnelScript Language Core",
-                )
-            )
-        return 0
-
-    linter = FunnelLinter(ast)
-    findings = linter.lint()
-
-    if not findings:
-        if not quiet:
-            console.print(
-                Panel(
-                    f"[bold green]✔ Static Semantic Verification Passed with Zero Warnings![/bold green]\n\n"
-                    f"• Strategy: [bold]{ast.strategy_name}[/bold]\n"
-                    f"• Audiences: {len(ast.entities.audiences)}\n"
-                    f"• Touchpoints: {len(ast.entities.touchpoints)}\n"
-                    f"• Budget Cap: ${ast.entities.budgets.total_budget:,.2f}\n"
-                    f"• Initial Cash: ${ast.entities.budgets.initial_cash:,.2f}\n"
-                    f"• Settlement Delay: {ast.entities.budgets.settlement_delay_days} days\n"
-                    f"• Invariant Check: Reachability, Sinks & Conservation [green]OK[/green]",
-                    title="FunnelScript Linter v1.2.0",
-                    border_style="green",
-                )
-            )
-        return 0
-
-    if not quiet:
-        table = Table(title=f"Linter Diagnostics for {ast.strategy_name}", border_style="yellow")
-        table.add_column("Code", style="bold cyan", width=8)
-        table.add_column("Sev", justify="center", width=8)
-        table.add_column("Location / Path", style="dim", width=25)
-        table.add_column("Finding Message", style="white")
-        table.add_column("Remediation", style="italic green")
-
-        for f in findings:
-            sev_color = "red" if f.severity == LintSeverity.ERROR else ("yellow" if f.severity == LintSeverity.WARNING else "blue")
-            table.add_row(
-                f.code,
-                f"[{sev_color}]{f.severity.value}[/{sev_color}]",
-                f.path,
-                f.message,
-                f.remediation,
-            )
-
-        console.print(table)
-
-    if linter.has_errors:
-        if not quiet:
-            console.print(Panel("[bold red]❌ Compilation Halted: One or more critical invariants violated.[/bold red]", border_style="red"))
-        return 1
-
-    if not quiet:
-        console.print(Panel("[bold yellow]⚠ Completed with advisory warnings. Invariants hold.[/bold yellow]", border_style="yellow"))
-    return 0
+    return check_files([file_path], output_format=output_format, quiet=quiet)
 
 
 def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -309,13 +186,10 @@ def simulate_command(
 
     try:
         ast = Parser.from_file(str(path))
-    except WorldTypeError as exc:
+    except (WorldTypeError, LexerError, ParserError, ValidationError, json.JSONDecodeError) as exc:
         if not as_json:
-            console.print(Panel(f"[bold red]❌ Type Error:[/bold red]\n{escape(render_compiler_error(exc, path))}", border_style="red"))
-        return 1
-    except (LexerError, ParserError, ValidationError, json.JSONDecodeError) as exc:
-        if not as_json:
-            console.print(Panel(f"[bold red]❌ Parse Error:[/bold red]\n{escape(render_compiler_error(exc, path))}", border_style="red"))
+            for diagnostic in diagnostics_from_exception(exc, path):
+                print(render_text(diagnostic) + "\n")
         return 1
     except (OSError, UnicodeError) as exc:
         print(f"Input I/O error: {exc}", file=sys.stderr)
@@ -1025,6 +899,7 @@ def studio_command(
 ) -> int:
     """Start the local FunnelScript Runtime API + Visual Studio UI."""
     import webbrowser
+
     from funnelscript.runtime.studio_server import start_studio_server
 
     dist_dir = _find_studio_dist(studio_dir)
@@ -1271,10 +1146,11 @@ def main() -> None:
 
     # check / compile
     check_p = subparsers.add_parser("check", help="Verify syntax and run graph-theoretic semantic linter")
-    check_p.add_argument("file", help="Path to strategy file (.json or .fnls)")
-
     compile_p = subparsers.add_parser("compile", help="Alias for check")
-    compile_p.add_argument("file", help="Path to strategy file (.json or .fnls)")
+    for sub in (check_p, compile_p):
+        sub.add_argument("files", nargs="+", metavar="file", help="Strategy or World files (.fnls or .json)")
+        sub.add_argument("--format", choices=("text", "json"), default="text", dest="output_format",
+                         help="Diagnostic output: readable text (default) or one JSON document")
 
     # run-world (event-driven language core, no external effects)
     world_p = subparsers.add_parser("run-world", help="Execute events on typed World rules")
@@ -1399,7 +1275,7 @@ def main() -> None:
 
     exit_code = 0
     if args.command in ("check", "compile"):
-        exit_code = check_command(args.file)
+        exit_code = check_files(args.files, output_format=args.output_format)
     elif args.command == "run-world":
         exit_code = run_world_command(
             args.file,

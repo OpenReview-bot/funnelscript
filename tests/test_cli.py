@@ -163,7 +163,7 @@ def test_cli_world_lexer_error_is_controlled(monkeypatch, capsys):
         cli.Parser, "from_file", Mock(side_effect=LexerError("invalid token", 1, 1))
     )
     assert cli.check_command("examples/counter_world.fnls") == 1
-    assert "Parse Error" in capsys.readouterr().out
+    assert "error[FNL-E101]: invalid token" in capsys.readouterr().out
 
 
 def test_cli_simulate_malformed_input_is_controlled(tmp_path):
