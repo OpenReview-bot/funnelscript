@@ -49,6 +49,7 @@ Expected JSON values: `world = "CounterDemo"`, `state.Counter.count = 2`, `state
 ## Type and execution rules
 
 - Each declaration name is unique within a World. Fields have unique names and exactly typed primitive initializers; `bool` is not an `int`.
+- `int` is a signed 64-bit integer (−2^63 to 2^63 − 1). Literals, guard values and event payload values outside that range are rejected, and an `int` result of `+`, `-`, `*` or a built-in call that leaves the range fails with a controlled `Integer overflow` execution diagnostic instead of growing without bound.
 - Optional source `event EventName(field: type, ...)` declarations define a same-owner record schema. Event declaration names and field names must be unique. An undeclared, legacy handler accepts only empty payloads.
 - `payload.field` can be read in a rule transition or as any numeric operand in a typed composable arithmetic expression. The field must exist in the current input event schema and match the assigned type without coercion.
 - Within each entity or agent, rule names and listened-to event names must be unique.
