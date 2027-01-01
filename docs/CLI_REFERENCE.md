@@ -14,8 +14,8 @@ funnelscript [--help] <command> [options]
 
 | Command | Description | Standard Exit Codes |
 | :--- | :--- | :--- |
-| `check <file>` | Static semantic verification, Tarjan cycle detection, and invariant analysis | `0` (clean), `1` (defect), `2` (I/O error) |
-| `compile <file>` | Alias for `check` | `0`, `1`, `2` |
+| `check <file>... [--format text\|json]` | Static semantic verification, Tarjan cycle detection, and invariant analysis for one or more files | `0` (clean), `1` (defect), `2` (I/O error); worst result across files |
+| `compile <file>...` | Alias for `check` | `0`, `1`, `2` |
 | `run-world <file>` | Execute explicit events against typed World rules without external effects | `0` (pass), `1` (World or event error) |
 | `simulate <file>` | Vectorized Monte Carlo simulation & liquidity stress-testing | `0` (pass), `1` (lint error), `2` (I/O error) |
 | `init <name>` | Scaffold the legacy campaign JSON template | `0` (created) |
@@ -35,6 +35,8 @@ Continue with `funnelscript check first.fnls`, then use `run-world --event` with
 ## Detailed Command Documentation
 
 ### 1. `funnelscript check`
+
+`check` accepts several files and exits with the worst result among them. Each failure prints as `error[CODE]: message`, then `--> file:line:column`, a source excerpt with a caret under the exact range, and a hint; every code is listed in [DIAGNOSTICS.md](DIAGNOSTICS.md). `--format json` prints one document instead (`{"version": 1, "files_checked", "error_count", "diagnostics": [{"file", "code", "message", "severity", "line", "column", "end_line", "end_column", "hint"}]}`), for editors and CI. Positions are 1-based; `end_column` is exclusive; schema validation errors carry no position.
 
 For a legacy strategy input, `check` runs marketing-specific analysis. For a source `world` declaration, the same command performs World parsing, primitive-state type checks, event/rule validation and import resolution; it does **not** run the campaign graph linter or execute the World. Legacy strategy diagnostics include:
 - **Graph Reachability:** Ensures all audiences and touchpoints connect to valid traffic flows.
