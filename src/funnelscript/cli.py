@@ -1404,6 +1404,7 @@ def main() -> None:
 
     # check / compile
     check_p = subparsers.add_parser("check", help="Verify syntax and run graph-theoretic semantic linter")
+    subparsers.add_parser("lsp", help="Start the FunnelScript language server on stdio")
     compile_p = subparsers.add_parser("compile", help="Alias for check")
     for sub in (check_p, compile_p):
         sub.add_argument("files", nargs="+", metavar="file", help="Strategy or World files (.fnls or .json)")
@@ -1562,7 +1563,11 @@ def main() -> None:
     args = parser.parse_args()
 
     exit_code = 0
-    if args.command in ("check", "compile"):
+    if args.command == "lsp":
+        from funnelscript.lsp.server import serve
+
+        exit_code = serve()
+    elif args.command in ("check", "compile"):
         exit_code = check_files(args.files, output_format=args.output_format)
     elif args.command == "run-world":
         exit_code = run_world_command(
