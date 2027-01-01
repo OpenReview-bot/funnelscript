@@ -121,7 +121,10 @@ def test_world_types_are_available_from_compiler_api():
 
 
 def test_soft_keywords_remain_valid_in_strategy_metadata(tmp_path):
-    source = 'strategy Legacy { metadata { state = "draft"; agent = "author"; } }'
+    source = (
+        'strategy Legacy { metadata { state = "draft"; agent = "author"; } '
+        "entities { budget b { total = 1; } } }"
+    )
     ast = parse_world(tmp_path, source)
     assert ast.metadata["state"] == "draft"
     assert ast.metadata["agent"] == "author"

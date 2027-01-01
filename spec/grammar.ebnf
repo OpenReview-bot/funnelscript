@@ -112,6 +112,10 @@ KeyValueAssignment    ::= Identifier "=" ( StringLiteral | SignedNumber | Percen
 EntitiesBlock         ::= "entities" "{" EntityDeclaration* "}" ;
 EntityDeclaration     ::= BudgetDeclaration | AudienceDeclaration | TouchpointDeclaration ;
 
+(* Entity blocks accept only the keys below; an unknown key is an error with a suggestion.
+   Legacy aliases still accepted: total_budget, max_cpc_limit (budget); affinity, fomo,
+   buying_intent_score (audience); conversion_rate, open_rate, ad_creative_score (touchpoint).
+   A key and its alias cannot both appear. *)
 BudgetDeclaration     ::= "budget" Identifier "{"
                             "total" "=" Number ";"
                             ( "max_cpc" "=" Number ";" )?
@@ -120,11 +124,12 @@ BudgetDeclaration     ::= "budget" Identifier "{"
                           "}" ;
 
 AudienceDeclaration   ::= "audience" Identifier "{"
-                            "type" "=" ( "cold" | "warm" | "retargeting" ) ";"
+                            ( "type" "=" ( "cold" | "warm" | "retargeting" ) ";" )?
                             "size" "=" Integer ";"
-                            ( "brand_affinity" "=" ValueRange ";" )?
-                            ( "price_sensitivity" "=" ValueRange ";" )?
-                            ( "fomo_index" "=" ValueRange ";" )?
+                            ( "brand_affinity" "=" Number ";" )?
+                            ( "price_sensitivity" "=" Number ";" )?
+                            ( "fomo_index" "=" Number ";" )?
+                            ( "buying_intent" "=" Number ";" )?
                           "}" ;
 
 TouchpointDeclaration ::= "touchpoint" Identifier "{"
@@ -132,8 +137,8 @@ TouchpointDeclaration ::= "touchpoint" Identifier "{"
                             ( "platform" "=" StringLiteral ";" )?
                             ( "medium" "=" StringLiteral ";" )?
                             ( "base_cpc" "=" Number ";" )?
-                            ( "base_conversion_rate" "=" Percentage ";" )?
-                            ( "base_open_rate" "=" Percentage ";" )?
+                            ( "base_conversion_rate" "=" ( Number | Percentage ) ";" )?
+                            ( "base_open_rate" "=" ( Number | Percentage ) ";" )?
                             ( "creative_score" "=" Number ";" )?
                             ( "settlement_delay" "=" Duration ";" )?
                           "}" ;
@@ -142,34 +147,40 @@ TouchpointDeclaration ::= "touchpoint" Identifier "{"
 FlowBlock             ::= "flow" "{" Statement* "}" ;
 
 Statement             ::= TriggerStatement
-                        | ConditionalBranchStatement
-                        | ActionStatement ;
+                        | ConditionalBranchStatement ;
 
 TriggerStatement      ::= "trigger" Identifier "from" Identifier "via" Identifier "to" Identifier ";" ;
 
-ConditionalBranchStatement ::= "when" "(" PredicateExpression ")" "{" Statement* "}" 
-                               ( "else" "{" Statement* "}" )? ;
-
-PredicateExpression   ::= PredicateAtom ( ( "AND" | "OR" ) PredicateAtom )* ;
-PredicateAtom         ::= Identifier ComparisonOp ( StringLiteral | Number | Duration | Percentage ) ;
+(* Conditions are limited to what the runtime executes: the user action (AbandonCart today)
+   and an optional elapsed time. Other fields or operators are rejected with a message. *)
+ConditionalBranchStatement ::= "when" "(" BranchCondition ")" "{" ActionStatement* "}"
+                               ( "else" "{" ActionStatement* "}" )? ;
+BranchCondition       ::= UserActionAtom ( "AND" TimeElapsedAtom )?
+                        | TimeElapsedAtom "AND" UserActionAtom ;
+UserActionAtom        ::= "user_action" "==" StringLiteral ;
+TimeElapsedAtom       ::= "time_elapsed" ">=" Duration ;
 ComparisonOp          ::= "==" | "!=" | ">=" | "<=" | ">" | "<" ;
 
-ActionStatement       ::= "retarget" Identifier "{" ActionPayload* "}" ";"
+(* conversion_boost lowers to expected_impact; every other payload key is passed through. *)
+ActionStatement       ::= "retarget" Identifier "{" ActionPayload* "}" ";"?
                         | "do_nothing" ";" ;
 
 ActionPayload         ::= Identifier "=" ( StringLiteral | Number | Percentage ) ";" ;
 
 (* --- Invariants & Simulation --- *)
+(* Reserved: the parser rejects invariants blocks until the runtime can enforce them. *)
 InvariantsBlock       ::= "invariants" "{" InvariantRule* "}" ;
 InvariantRule         ::= ( "min_roas" | "max_cac" | "max_drawdown" | "min_liquidity" ) 
                           ComparisonOp Number ";" ;
 
+(* agents, duration and sigma lower to the engine's virtual_agents_count, timeframe_days and
+   randomness_factor_sigma. engine and outputs are reserved and rejected for now. *)
 SimulationBlock       ::= "simulate" "{"
-                            "engine" "=" ( "agent_based" | "monte_carlo" | "hybrid" ) ";"
-                            "agents" "=" Integer ";"
-                            "duration" "=" Duration ";"
-                            "trials" "=" Integer ";"
-                            "outputs" "=" "[" ( MetricIdentifier ( "," MetricIdentifier )* )? "]" ";"
+                            ( "agents" "=" Integer ";" )?
+                            ( "duration" "=" Duration ";" )?
+                            ( "sigma" "=" Number ";" )?
+                            ( "trials" "=" Integer ";" )?
+                            ( "tick_size" "=" Duration ";" )?
                           "}" ;
 
 (* --- Tokens, Terminals & Literals --- *)
