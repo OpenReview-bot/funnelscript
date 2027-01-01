@@ -10,7 +10,7 @@ import sys
 import pytest
 
 from funnelscript.stdlib import marketing
-from test_financial_consequence_provenance import operation, post, scenario
+from test_financial_consequence_provenance import post, scenario
 from test_transaction_provenance import policy
 
 

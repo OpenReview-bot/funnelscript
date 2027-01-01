@@ -564,7 +564,7 @@ class AttributionEngine:
                 weights = [math.exp(-decay_constant * max(0.0, conv_time - t.timestamp)) for t in path.touches]
                 total_w = sum(weights)
                 val = path.conversion_value or 1.0
-                for t, w in zip(path.touches, weights):
+                for t, w in zip(path.touches, weights, strict=True):
                     share = (w / total_w) * val if total_w > 0 else 0.0
                     credits[t.channel] = credits.get(t.channel, 0.0) + share
         return credits

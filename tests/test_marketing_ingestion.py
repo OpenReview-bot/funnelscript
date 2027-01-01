@@ -11,8 +11,6 @@ from pathlib import Path
 import pytest
 
 from funnelscript.stdlib.marketing.ingestion import (
-    DailyCampaignMetric,
-    PaymentSettlementRecord,
     MarketingDataIngestor,
     IngestionError,
 )

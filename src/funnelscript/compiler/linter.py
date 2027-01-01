@@ -117,7 +117,7 @@ class FunnelLinter:
         used_audiences: set[str] = set()
         used_touchpoints: set[str] = set()
 
-        for idx, step in enumerate(self.ast.logic_flow):
+        for step in self.ast.logic_flow:
             if not isinstance(step, dict):
                 continue
             action = step.get("action")

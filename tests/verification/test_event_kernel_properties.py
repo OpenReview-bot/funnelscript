@@ -3,6 +3,7 @@
 Contract: funnelscript-research/spec/event-kernel-v0.md (H-K1 to H-K3).
 """
 
+from itertools import pairwise
 import random
 
 import pytest
@@ -63,7 +64,7 @@ def test_emitted_events_never_violate_calendar_order(start, delay, priority, see
     )
     assert all(
         left.time <= right.time
-        for left, right in zip(result.processed, result.processed[1:])
+        for left, right in pairwise(result.processed)
     )
 
 

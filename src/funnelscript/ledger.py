@@ -85,7 +85,7 @@ def allocate_remainder(
 
     quotas = [(Decimal(abs_cents) * w) / total_weight for w in parsed_weights]
     bases = [int(q) for q in quotas]
-    remainders = [q - Decimal(b) for q, b in zip(quotas, bases)]
+    remainders = [q - Decimal(b) for q, b in zip(quotas, bases, strict=True)]
 
     leftover = abs_cents - sum(bases)
     ranked_indices = sorted(range(len(weights)), key=lambda i: (-remainders[i], i))

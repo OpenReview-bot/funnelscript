@@ -6,7 +6,6 @@ with standardized components conforming to Google DeepMind Concordia specs.
 
 from __future__ import annotations
 
-from typing import Mapping
 from concordia.agents.entity_agent import EntityAgent
 from concordia.language_model import language_model, no_language_model
 

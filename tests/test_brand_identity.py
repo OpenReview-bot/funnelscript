@@ -44,7 +44,7 @@ def test_accessible_button_violet_contrast():
     def luminance(code):
         channels = [int(code[i:i+2], 16) / 255 for i in (1, 3, 5)]
         linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055)**2.4 for c in channels]
-        return sum(a * b for a, b in zip(linear, (0.2126, 0.7152, 0.0722)))
+        return sum(a * b for a, b in zip(linear, (0.2126, 0.7152, 0.0722), strict=True))
 
     button = "#6D54F5"
     assert (luminance("#FFFFFF") + 0.05) / (luminance(button) + 0.05) >= 4.5

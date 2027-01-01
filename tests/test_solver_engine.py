@@ -10,7 +10,6 @@ Validates:
 7. Deterministic physical artifact checksum verification.
 """
 
-import hashlib
 import numpy as np
 import pytest
 
@@ -28,7 +27,6 @@ from funnelscript.solver.errors import (
     LineageMismatchError,
     PreflightAdmissionError,
     SimplexFeasibilityError,
-    SolverDomainError,
 )
 from funnelscript.solver.lineage import validate_lineage
 from funnelscript.solver.admission import PreflightAdmissionGate
@@ -40,9 +38,7 @@ from funnelscript.solver.simplex import (
 from funnelscript.solver.evaluator import CanonicalResponseEvaluator
 from funnelscript.solver.sensitivity import (
     analyze_funnel_bottlenecks,
-    FunnelBottleneckSensitivity,
 )
-from funnelscript.solver.optimizer import DeterministicMarketingSolver
 from funnelscript.solver.service import FunnelScriptSolverService
 
 

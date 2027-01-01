@@ -7,13 +7,12 @@ against actual ground truth and a standard linear spreadsheet projection.
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from typing import Sequence
 import numpy as np
 
 from funnelscript.stdlib.marketing.ingestion import DailyCampaignMetric, PaymentSettlementRecord
-from funnelscript.stdlib.marketing.calibration import CampaignCalibrator, CalibratedCampaignModel
+from funnelscript.stdlib.marketing.calibration import CampaignCalibrator
 from funnelscript.stdlib.marketing.kernels import HillSaturation
 
 

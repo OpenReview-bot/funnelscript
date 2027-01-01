@@ -4,6 +4,7 @@ The expected records live in cases.json; production internals never calculate
 golden state, event order or sample values for these assertions.
 """
 
+from itertools import pairwise
 from dataclasses import asdict
 from importlib.metadata import version
 import json
@@ -104,7 +105,7 @@ def test_fixed_golden_traces_and_three_replays(case):
         result = _run(case)
         assert _canonical(_trace(case, result)) == expected_bytes, case["id"]
         assert len(result.processed) <= case.get("max_events", 100)
-        for before, after in zip(result.processed, result.processed[1:]):
+        for before, after in pairwise(result.processed):
             assert (before.time, before.priority) <= (after.time, after.priority)
 
 

@@ -16,8 +16,6 @@ from funnelscript.parser import Parser
 from funnelscript.runtime.world_executor import WorldExecutionError, WorldExecutor
 from funnelscript.stdlib.marketing.forecasting import (
     ForecastTournament,
-    HoltWintersForecaster,
-    RidgeLagForecaster,
     compute_inventory_policy,
     compute_mape,
     compute_rmse,

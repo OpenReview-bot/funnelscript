@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
-from datetime import datetime, date
+from datetime import datetime
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Sequence
 import numpy as np
 
 
@@ -147,7 +147,7 @@ class MarketingDataIngestor:
                         )
                     )
                 except (ValueError, KeyError) as exc:
-                    raise IngestionError(f"Row {row_idx} parse failure in {file_path}: {exc}")
+                    raise IngestionError(f"Row {row_idx} parse failure in {file_path}: {exc}") from exc
 
         if not records:
             raise IngestionError(f"No valid records found in {file_path}")
@@ -189,7 +189,7 @@ class MarketingDataIngestor:
                         )
                     )
                 except (ValueError, KeyError) as exc:
-                    raise IngestionError(f"Row {row_idx} parse failure in {file_path}: {exc}")
+                    raise IngestionError(f"Row {row_idx} parse failure in {file_path}: {exc}") from exc
 
         return records
 

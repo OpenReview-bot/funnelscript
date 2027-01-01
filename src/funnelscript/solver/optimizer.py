@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Dict, List, Tuple
+from typing import Dict, List
 import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, NonlinearConstraint, minimize
 
@@ -185,7 +185,7 @@ class DeterministicMarketingSolver:
 
         # Registered next actions based on diagnostics
         next_actions: List[RegisteredAction] = [RegisteredAction.REBALANCE_BUDGET]
-        for ch_id, diag in diagnostics.items():
+        for diag in diagnostics.values():
             if diag.extrapolation_ratio > 1.05:
                 if RegisteredAction.COLLECT_EMPIRICAL_SPEND not in next_actions:
                     next_actions.append(RegisteredAction.COLLECT_EMPIRICAL_SPEND)

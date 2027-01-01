@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 import numpy as np
 from pydantic import BaseModel, Field, ConfigDict
 

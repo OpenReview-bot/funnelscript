@@ -7,7 +7,6 @@ with FunnelScript financial ledgers, catalog inventories, and governance circuit
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Sequence
 
 from concordia.environment.engines import sequential
 
