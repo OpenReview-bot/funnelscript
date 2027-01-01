@@ -201,7 +201,7 @@ def _print_plan_comparison(comparison, plan: dict) -> None:
     )
     if comparison.throttled_days:
         console.print(
-            f"[bold red]Spend throttled on:[/bold red] day "
+            "[bold red]Spend throttled on:[/bold red] day "
             + ", ".join(str(d) for d in comparison.throttled_days[:12])
         )
     console.print(

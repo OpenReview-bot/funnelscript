@@ -85,6 +85,7 @@ max-statements = 60
 "src/funnelscript/parser.py" = ["C901", "PLR0915"]
 "src/funnelscript/runtime/engine.py" = ["C901", "PLR0915"]
 "src/funnelscript/runtime/world_executor.py" = ["C901", "PLR0915"]
+"src/funnelscript/solver/multiperiod.py" = ["C901", "PLR0915"]
 "src/funnelscript/stdlib/marketing/backtest.py" = ["C901", "PLR0915"]
 "src/funnelscript/stdlib/marketing/commit.py" = ["C901", "PLR0915"]
 "src/funnelscript/stdlib/marketing/ledger.py" = ["C901", "PLR0915"]
