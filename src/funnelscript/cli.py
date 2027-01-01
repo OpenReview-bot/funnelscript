@@ -164,14 +164,104 @@ def run_world_command(
     return 0
 
 
+def _print_plan_comparison(comparison, plan: dict) -> None:
+    """Prints the planned and simulated cash paths side by side."""
+    cash = plan["spec"]["cash"]
+    table = Table(title="[bold green]Plan vs Simulation[/bold green]")
+    table.add_column("Day", justify="right", style="cyan")
+    table.add_column("Planned Spend", justify="right")
+    table.add_column("Simulated Spend", justify="right")
+    table.add_column("Planned Cash", justify="right")
+    table.add_column("Simulated Cash", justify="right")
+    table.add_column("Gap", justify="right", style="magenta")
+
+    for row in comparison.rows[:31]:
+        gap_style = "red" if abs(row.cash_gap) > comparison.tolerance else "green"
+        table.add_row(
+            str(row.day),
+            f"${row.planned_spend:,.0f}",
+            f"${row.simulated_spend:,.0f}"
+            + (f" ({row.throttle_cause})" if row.throttle_cause else ""),
+            f"${row.planned_cash:,.0f}",
+            f"${row.simulated_cash:,.0f}",
+            f"[{gap_style}]${row.cash_gap:,.0f}[/{gap_style}]",
+        )
+    console.print(table)
+    if len(comparison.rows) > 31:
+        console.print(
+            f"[dim]Showing the first 31 of {len(comparison.rows)} days; the full comparison is in "
+            "the JSON output.[/dim]"
+        )
+
+    status_style = "green" if comparison.status == "aligned" else "bold red"
+    console.print(f"[{status_style}]Status: {comparison.status.upper()}[/{status_style}] — {comparison.reason}")
+    console.print(
+        f"[bold]Largest cash gap:[/bold] ${comparison.max_cash_gap:,.2f} on day "
+        f"{comparison.max_cash_gap_day} (tolerance ${comparison.tolerance:,.2f})"
+    )
+    if comparison.throttled_days:
+        console.print(
+            f"[bold red]Spend throttled on:[/bold red] day "
+            + ", ".join(str(d) for d in comparison.throttled_days[:12])
+        )
+    console.print(
+        f"[bold]Floor used by the simulation:[/bold] ${float(cash['cash_floor']):,.2f}; "
+        f"opening cash ${float(cash['initial_cash']):,.2f}; "
+        f"settlement lag {int(cash['settlement_lag_days'])} day(s)"
+    )
+    console.print(
+        "[dim]The engine has no channel dimension: it spends the plan's daily total across the "
+        "strategy's touchpoints, so the per-channel split is not simulated.[/dim]"
+    )
+
+
+def _run_plan_comparison(
+    plan_path: str,
+    ast,
+    trials: int,
+    tolerance: float | None,
+    as_json: bool,
+    agents: int | None = None,
+) -> int:
+    """Simulates a strategy under a plan and reports how far the cash paths drift."""
+    from funnelscript.runtime.plan_bridge import PlanFileError, load_plan, simulate_plan
+
+    if isinstance(ast, WorldAST):
+        print(
+            "Error: a plan can only be simulated against a strategy declaration; "
+            "world declarations are not simulated.",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        plan = load_plan(plan_path)
+    except PlanFileError as exc:
+        print(f"Plan error: {exc}", file=sys.stderr)
+        return 1
+
+    comparison = simulate_plan(plan, ast, trials=trials, tolerance=tolerance, agents=agents)
+
+    if as_json:
+        print(json.dumps(comparison.as_dict(), indent=2, sort_keys=True))
+        return 0
+
+    _print_plan_comparison(comparison, plan)
+    return 0
+
+
 def simulate_command(
     file_path: str,
-    trials: int = 100,
+    trials: int | None = None,
     agents: int | None = None,
     export_csv: str | None = None,
     export_json_path: str | None = None,
     as_json: bool = False,
+    plan_path: str | None = None,
+    tolerance: float | None = None,
 ) -> int:
+    """Runs the stochastic simulation, optionally under a plan's schedule."""
+    if trials is None:
+        trials = 1 if plan_path is not None else 100
     """Executes stochastic simulation with rich telemetry tables or raw JSON export."""
     path = Path(file_path)
     if not path.exists():
@@ -194,6 +284,9 @@ def simulate_command(
     except (OSError, UnicodeError) as exc:
         print(f"Input I/O error: {exc}", file=sys.stderr)
         return 2
+
+    if plan_path is not None:
+        return _run_plan_comparison(plan_path, ast, trials, tolerance, as_json, agents)
 
     if isinstance(ast, WorldAST):
         is_d2c = (
@@ -593,7 +686,159 @@ def schema_command(output_path: str | None = None) -> int:
     return 0
 
 
-def solve_command(file_path: str, output_path: str | None = None, as_json: bool = False) -> int:
+def _build_plan(data: dict) -> tuple[int, dict | None]:
+    """Validates a multi-period spec, plans it, and returns the JSON payload."""
+    from funnelscript.solver.errors import SolverDomainError
+    from funnelscript.solver.multiperiod import MultiPeriodInput
+    from funnelscript.solver.service import FunnelScriptSolverService
+
+    try:
+        plan_input = MultiPeriodInput.model_validate(data)
+    except ValidationError as exc:
+        print(f"Validation Error: {exc}", file=sys.stderr)
+        return 1, None
+
+    try:
+        plan = FunnelScriptSolverService().plan(plan_input)
+    except SolverDomainError as exc:
+        print(f"Domain Solver Error ({exc.code}): {exc.message}", file=sys.stderr)
+        print(f"Remediation: {exc.remediation}", file=sys.stderr)
+        return 1, None
+
+    payload = {
+        "status": plan.status,
+        "artifact_checksum": plan.artifact_checksum,
+        "spec": plan_input.model_dump(),
+        "horizon_days": plan.horizon_days,
+        "total_spend": plan.total_spend,
+        "unspent_budget": plan.unspent_budget,
+        "total_revenue": plan.total_revenue,
+        "expected_net_profit": plan.expected_net_profit,
+        "minimum_cash_balance": plan.minimum_cash_balance,
+        "cash_floor_binding_days": plan.cash_floor_binding_days,
+        "cash_limited": plan.cash_limited,
+        "unspent_reason": plan.unspent_reason,
+        "cash_shadow_prices": plan.cash_shadow_prices,
+        "channel_diagnostics": {k: v.model_dump() for k, v in plan.channel_diagnostics.items()},
+        "daily": [day.model_dump() for day in plan.daily],
+        "next_actions": [a.value for a in plan.next_actions],
+    }
+    return 0, payload
+
+
+def _emit_plan(payload: dict, output_path: str | None, as_json: bool) -> int:
+    """Saves and prints a plan payload."""
+    json_str = json.dumps(payload, indent=2, sort_keys=True)
+
+    if output_path:
+        try:
+            Path(output_path).write_text(json_str, encoding="utf-8")
+        except OSError as exc:
+            print(f"Export I/O error: {exc}", file=sys.stderr)
+            return 2
+
+    if as_json:
+        print(json_str)
+        return 0
+
+    spec = payload["spec"]
+    table = Table(title="[bold green]Cash-Constrained Spend Schedule[/bold green]")
+    table.add_column("Day", justify="right", style="cyan")
+    for channel in spec["channels"]:
+        table.add_column(channel["channel_id"], justify="right")
+    table.add_column("Spend", justify="right", style="yellow")
+    table.add_column("Revenue", justify="right", style="green")
+    table.add_column("Cash In", justify="right")
+    table.add_column("Cash Balance", justify="right", style="magenta")
+    table.add_column("Floor", justify="center", style="red")
+
+    for day in payload["daily"][:31]:
+        table.add_row(
+            str(day["day"]),
+            *[f"${day['spend'][channel['channel_id']]:,.0f}" for channel in spec["channels"]],
+            f"${day['day_spend']:,.0f}",
+            f"${day['revenue_earned']:,.0f}",
+            f"${day['cash_settled_in']:,.0f}",
+            f"${day['cash_balance']:,.0f}",
+            "binding" if day["cash_floor_binding"] else "",
+        )
+
+    console.print(table)
+    if payload["horizon_days"] > 31:
+        console.print(
+            f"[dim]Showing the first 31 of {payload['horizon_days']} days; "
+            "the full path is in the JSON output.[/dim]"
+        )
+    if payload["unspent_budget"] > 0.01:
+        reason = {
+            "diminishing_returns": "diminishing returns at the margin",
+            "cash_floor": f"cash floor bound on {len(payload['cash_floor_binding_days'])} day(s)",
+            "budget": "budget fully deployed",
+            "channel_cap": "channel caps reached",
+        }[payload["unspent_reason"]]
+        unspent_note = f" ([bold]${payload['unspent_budget']:,.2f} unspent: {reason}[/bold])"
+    else:
+        unspent_note = ""
+    console.print(f"[bold]Horizon:[/bold] {payload['horizon_days']} day(s)")
+    console.print(
+        f"[bold]Planned Spend:[/bold] ${payload['total_spend']:,.2f} of "
+        f"${float(spec['total_budget']):,.2f}{unspent_note}"
+    )
+    console.print(f"[bold]Expected Revenue:[/bold] ${payload['total_revenue']:,.2f}")
+    console.print(f"[bold]Expected Net Profit:[/bold] ${payload['expected_net_profit']:,.2f}")
+    console.print(
+        f"[bold]Lowest Cash Balance:[/bold] ${payload['minimum_cash_balance']:,.2f} "
+        f"(floor ${float(spec['cash']['cash_floor']):,.2f})"
+    )
+    if payload["cash_floor_binding_days"]:
+        days = ", ".join(str(d) for d in payload["cash_floor_binding_days"][:12])
+        console.print(f"[bold]Floor Binding On:[/bold] day {days}")
+    console.print(f"[dim]Artifact Checksum (SHA-256): {payload['artifact_checksum']}[/dim]")
+    if output_path:
+        console.print(f"[bold green]✔ Plan saved to:[/bold green] {output_path}")
+    return 0
+
+
+def plan_command(data: dict, output_path: str | None = None, as_json: bool = False) -> int:
+    """Plans a cash-constrained spend schedule when the spec carries a cash envelope."""
+    exit_code, payload = _build_plan(data)
+    if exit_code != 0 or payload is None:
+        return exit_code
+    return _emit_plan(payload, output_path, as_json)
+
+
+def _simulate_planned(
+    payload: dict,
+    simulate_path: str,
+    tolerance: float | None,
+    as_json: bool,
+    agents: int | None = None,
+) -> int:
+    """Runs the strategy in ``simulate_path`` under the plan just produced."""
+    from funnelscript.runtime.plan_bridge import simulate_plan
+
+    try:
+        ast = Parser.from_file(simulate_path)
+    except (OSError, UnicodeError, LexerError, ParserError, ValidationError, json.JSONDecodeError) as exc:
+        print(f"Simulation input error: {exc}", file=sys.stderr)
+        return 1
+
+    comparison = simulate_plan(payload, ast, trials=1, tolerance=tolerance, agents=agents)
+    if as_json:
+        print(json.dumps({"plan": payload, "simulation": comparison.as_dict()}, indent=2, sort_keys=True))
+        return 0
+    _print_plan_comparison(comparison, payload)
+    return 0
+
+
+def solve_command(
+    file_path: str,
+    output_path: str | None = None,
+    as_json: bool = False,
+    simulate_path: str | None = None,
+    tolerance: float | None = None,
+    agents: int | None = None,
+) -> int:
     """Solves deterministic marketing allocation optimization using Operations Research techniques."""
     path = Path(file_path)
     if not path.exists():
@@ -606,6 +851,19 @@ def solve_command(file_path: str, output_path: str | None = None, as_json: bool 
     except json.JSONDecodeError as exc:
         print(f"JSON Syntax Error: {exc}", file=sys.stderr)
         return 1
+
+    if isinstance(data, dict) and "cash" in data and "horizon_days" in data:
+        exit_code, payload = _build_plan(data)
+        if exit_code != 0 or payload is None:
+            return exit_code
+        if simulate_path is not None:
+            if as_json:
+                return _simulate_planned(payload, simulate_path, tolerance, True, agents)
+            emit_code = _emit_plan(payload, output_path, False)
+            if emit_code != 0:
+                return emit_code
+            return _simulate_planned(payload, simulate_path, tolerance, False, agents)
+        return _emit_plan(payload, output_path, as_json)
 
     from funnelscript.solver.errors import SolverDomainError
     from funnelscript.solver.service import FunnelScriptSolverService
@@ -1168,11 +1426,23 @@ def main() -> None:
     # simulate
     sim_p = subparsers.add_parser("simulate", help="Run stochastic Monte Carlo simulations")
     sim_p.add_argument("file", help="Path to strategy file (.json or .fnls)")
-    sim_p.add_argument("--trials", type=int, default=100, help="Number of Monte Carlo trials (default: 100)")
+    sim_p.add_argument("--trials", type=int, default=None, help="Number of Monte Carlo trials (default: 100, or 1 with --plan)")
     sim_p.add_argument("--agents", type=int, default=None, help="Number of virtual agents per trial")
     sim_p.add_argument("--export-csv", type=str, default=None, help="File path to export trial-level CSV data")
     sim_p.add_argument("--export-json", type=str, default=None, help="File path to export complete JSON report")
     sim_p.add_argument("--json", action="store_true", help="Output raw JSON to stdout")
+    sim_p.add_argument(
+        "--plan",
+        type=str,
+        default=None,
+        help="Run under a plan produced by `funnelscript solve --output` and report the divergence",
+    )
+    sim_p.add_argument(
+        "--tolerance",
+        type=float,
+        default=None,
+        help="Cash divergence tolerated before a day counts as divergent (default: 1%% of the cash floor)",
+    )
 
     # init
     init_p = subparsers.add_parser("init", help="Generate starter strategy template")
@@ -1192,6 +1462,24 @@ def main() -> None:
     solve_p.add_argument("file", help="Path to solver specification (.json)")
     solve_p.add_argument("--output", "-o", help="Save optimal solution JSON to file")
     solve_p.add_argument("--json", action="store_true", help="Output raw JSON to stdout")
+    solve_p.add_argument(
+        "--simulate",
+        type=str,
+        default=None,
+        help="Strategy file to simulate under the plan, reporting the cash-path divergence",
+    )
+    solve_p.add_argument(
+        "--agents",
+        type=int,
+        default=None,
+        help="Number of virtual agents per trial when --simulate is used",
+    )
+    solve_p.add_argument(
+        "--tolerance",
+        type=float,
+        default=None,
+        help="Cash divergence tolerated before a day counts as divergent (default: 1%% of the cash floor)",
+    )
 
     # calibrate
     cal_p = subparsers.add_parser("calibrate", help="Infer empirical parameters from campaign CSV and generate .fnls")
@@ -1295,11 +1583,16 @@ def main() -> None:
             export_csv=args.export_csv,
             export_json_path=args.export_json,
             as_json=args.json,
+            plan_path=args.plan,
+            tolerance=args.tolerance,
         )
     elif args.command == "solve":
         exit_code = solve_command(
             args.file,
             output_path=args.output,
+            simulate_path=args.simulate,
+            tolerance=args.tolerance,
+            agents=args.agents,
             as_json=args.json,
         )
     elif args.command == "calibrate":

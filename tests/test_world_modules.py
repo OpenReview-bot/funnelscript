@@ -237,7 +237,8 @@ def test_two_aliases_are_separate_world_owners(tmp_path):
 def test_strategy_file_cannot_masquerade_as_world_module(tmp_path):
     module = tmp_path / "legacy.fnls"
     module.write_text(
-        'strategy Legacy { metadata { version = "one"; } }', encoding="utf-8"
+        'strategy Legacy { metadata { version = "one"; } entities { budget b { total = 1; } } }',
+        encoding="utf-8",
     )
     with pytest.raises(ParserError, match="world declaration"):
         Parser.from_file(write_world(

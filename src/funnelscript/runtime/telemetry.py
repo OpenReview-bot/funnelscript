@@ -31,6 +31,7 @@ class DailySnapshot:
     settled_revenue: float
     liquid_cash: float
     pending_receivables: float
+    spend_target: float = 0.0
     state_distribution: dict[str, int] = field(default_factory=dict)
 
 
