@@ -37,6 +37,7 @@ from funnelscript.core.event_machine import (
     RunResult,
     Transition,
 )
+from funnelscript.int64 import is_out_of_int64
 
 WorldState = dict[str, dict[str, object]]
 
@@ -94,7 +95,10 @@ class WorldExecutor:
         if isinstance(expr, SampleExpression):
             return WorldExecutor._sample(expr, snapshot, payload, rng)
         if isinstance(expr, CallExpression):
-            return WorldExecutor._call(expr, snapshot, payload, rng)
+            called = WorldExecutor._call(expr, snapshot, payload, rng)
+            if is_out_of_int64(called):
+                raise WorldExecutionError(f"Integer overflow in {expr.function}(): result is outside the signed 64-bit range")
+            return called
         if isinstance(expr, LiteralExpression):
             return expr.value
         if isinstance(expr, ReferenceExpression):
@@ -124,6 +128,9 @@ class WorldExecutor:
                 raise WorldExecutionError("Non-finite arithmetic result") from exc
             if type(result) is float and not math.isfinite(result):
                 raise WorldExecutionError("Non-finite arithmetic result")
+            if is_out_of_int64(result):
+                span_str = f" at line {expr.span.start_line}:{expr.span.start_col}" if getattr(expr, "span", None) else ""
+                raise WorldExecutionError(f"Integer overflow{span_str}: result is outside the signed 64-bit range")
             return result
         raise WorldExecutionError("Unknown expression type")
 
@@ -295,6 +302,8 @@ class WorldExecutor:
                 raise WorldExecutionError(f"Type mismatch in event payload field '{name}'")
             if type(value) is float and not math.isfinite(value):
                 raise WorldExecutionError(f"Event payload field '{name}' must be finite")
+            if is_out_of_int64(value):
+                raise WorldExecutionError(f"Event payload field '{name}' is outside the signed 64-bit range")
         return payload
 
     def advance(
